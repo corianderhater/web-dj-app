@@ -1,0 +1,24 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-model.workspace = true
+decode.workspace = true
+stretch-sys.workspace = true
+anyhow.workspace = true
+rtrb.workspace = true
+serde.workspace = true
+cpal = "0.18"
+hound.workspace = true
+flacenc = "0.5"
+
+[dev-dependencies]
+analysis.workspace = true
+tempfile.workspace = true
+
+[features]
+# Needs the Steinberg ASIO SDK (CPAL_ASIO_DIR) and libclang at build time.
+asio = ["cpal/asio"]

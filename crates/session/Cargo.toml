@@ -1,0 +1,27 @@
+[package]
+name = "session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+core-model.workspace = true
+decode.workspace = true
+analysis.workspace = true
+engine.workspace = true
+library.workspace = true
+rekordbox.workspace = true
+cdj-export.workspace = true
+midi.workspace = true
+soulseek.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thread-priority = "3"
+keyring = "4"
+rust_xlsxwriter = "0.107.0"
+
+[dev-dependencies]
+tempfile.workspace = true
+hound.workspace = true

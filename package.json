@@ -1,0 +1,15 @@
+{
+  "name": "offline-dj",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "workspaces": ["ui"],
+  "scripts": {
+    "wasm": "wasm-pack build crates/waveform-view --target web --release --no-pack --out-dir ../../ui/src/wasm",
+    "dev": "npm run wasm && tauri dev",
+    "build": "npm run wasm && tauri build",
+    "check": "npm run check --workspace ui"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

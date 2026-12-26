@@ -1,0 +1,65 @@
+:root, .swatch {
+  color-scheme: dark;
+  --bg: #0b0d10;
+  --panel: #13161b;
+  --raised: #1d2128;
+  --hover: #272c35;
+  --line: #262b34;
+  --line-strong: #3b424e;
+  --text: #e9ecf1;
+  --muted: #959eac;
+  --deck1: #4fc2ff;
+  --deck2: #ff9e42;
+  --shared: #3de099;
+  --warn: #ffd23f;
+  --bad: #ff5a6e;
+  --sheet: var(--panel); --pressed: var(--line-strong); --soft: #c3c9d3; --on-accent: #08110d;
+  --shared-text: var(--shared); --warn-text: var(--warn); --bad-text: #ff9aa7; --cue: #ffbf33; --vu: #2fae77; --vu-warn: #ffd23f; --vu-bad: #ff5a6e;
+  --filter: #ffffff; --on-filter: #0b0d10;
+  --field: #0d0f13; --pop: #161a1f; --well: #06070a; --row: #1a1e25; --row-sel: #26364a;
+  --note: #3a3110; --on-note: #ffe89a; --tag-ink: 100%; --shade: #000c;
+  /* Surfaces: an image over panels, and light and shadow on buttons, knobs and faders. */
+  --texture: none; --sheen: none; --sheen-on: var(--sheen); --edge: none; --radius: 6px;
+  --cap-hi: #3b424e; --cap: #262b34; --cap-lo: #1d2128; --cap-edge: #000000;
+  --knob-face: var(--raised); --knob-shadow: none; --needle: var(--text);
+  --font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --title: var(--font);
+  --wave-bg: #0b0d10; --wave-ruler: #12141a; --wave-line: #ffffff; --wave-shared: #3de099;
+  --wave-deck1: #4fc2ff; --wave-deck2: #ff9e42; --wave-low1: #1a5cf2; --wave-low2: #eb521f; --wave-mid: #f5b34d; --wave-high: #f7f7ff;
+  font: 13px/1.35 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); overflow: hidden; }
+button, select, input {
+  font: inherit; color: var(--text); background: var(--sheen) var(--raised); border: 1px solid var(--line); border-radius: var(--radius);
+  min-height: 28px; padding: 3px 9px; margin: 0;
+}
+:where(button:not(.plain, .item, .tag, .x), select) { box-shadow: var(--edge); }
+button { cursor: pointer; user-select: none; touch-action: none; white-space: nowrap; }
+button:hover:not(:disabled, .on, .primary) { background: var(--sheen) var(--hover); }
+button:active:not(:disabled, .on, .primary) { background: var(--pressed); }
+button:is(.on, .primary):hover { filter: brightness(1.1); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.on { background: var(--sheen-on) var(--accent, var(--shared)); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+button.plain { background: none; border-color: transparent; }
+button.primary { background: var(--shared); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+input[type='text'], input[type='search'], input[type='number'] { cursor: text; background: var(--field); }
+input[type='checkbox'] { min-height: 0; width: 16px; height: 16px; accent-color: var(--shared); }
+:focus-visible { outline: 2px solid var(--shared); outline-offset: 1px; }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border: 3px solid transparent; background-clip: padding-box; border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.learn [data-action] { outline: 1px dashed var(--warn); outline-offset: 1px; cursor: crosshair !important; }
+.learn [data-action].picked { outline: 3px solid var(--warn); }
+
+.popover {
+  position: absolute; z-index: 30; padding: 10px; background: var(--pop); color: var(--text); border: 1px solid var(--line-strong);
+  border-radius: 10px; box-shadow: 0 12px 34px var(--shade);
+}
+dialog {
+  color: var(--text); background: var(--pop); border: 1px solid var(--line-strong); border-radius: 12px; padding: 0;
+  width: min(760px, 94vw); max-height: 88vh; box-shadow: 0 24px 80px var(--shade);
+}
+dialog::backdrop { background: #0008; }

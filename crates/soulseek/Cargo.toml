@@ -1,0 +1,16 @@
+[package]
+name = "soulseek"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Searching and downloading on the Soulseek network"
+
+[dependencies]
+decode.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+# Young and changing quickly, so it is pinned exactly and used only in this crate.
+soulseek-rs-lib = "=22.0.0"
+
+[dev-dependencies]
+tempfile.workspace = true

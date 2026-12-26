@@ -1,0 +1,9 @@
+[package]
+name = "stretch-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Signalsmith Stretch (MIT, vendored) behind a small C++ shim"
+
+[build-dependencies]
+cc = "1"

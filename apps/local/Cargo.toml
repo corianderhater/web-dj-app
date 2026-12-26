@@ -1,0 +1,28 @@
+[package]
+name = "app-local"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "offline-dj"
+path = "src/main.rs"
+
+[features]
+# Low-latency ASIO drivers on Windows; needs the ASIO SDK at build time.
+asio = ["engine/asio"]
+
+[dependencies]
+core-model.workspace = true
+engine.workspace = true
+library.workspace = true
+cdj-export.workspace = true
+midi.workspace = true
+session.workspace = true
+serde.workspace = true
+keepawake = "0.5"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
