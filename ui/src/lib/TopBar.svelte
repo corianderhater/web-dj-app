@@ -58,6 +58,7 @@
     {/if}
   </div>
   <div class="grow"></div>
+  {#if load > 60}<span class="load" title="Share of the time the sound engine has for each buffer">CPU {load}%</span>{/if}
   <div class="meter" role="img" aria-label="Master level">
     {#each app.frame.master as v, i (i)}<div><i style:clip-path="inset(0 {100 - db(v) * 100}% 0 0)"></i></div>{/each}
   </div>
@@ -68,7 +69,6 @@
       {out.status.main}{#if out.status.cue}<span> · headphones: {out.status.cue}</span>{/if}
     </button>
   {/if}
-  {#if load > 60}<span class="load" title="Share of the time the sound engine has for each buffer">CPU {load}%</span>{/if}
   {#if layout.mode === 'performance'}<ButtonsMenu />{/if}
   <button class={{ on: app.learning }} style:--accent="var(--warn)" onclick={() => app.toggleLearn()} aria-pressed={!!app.learning}>MIDI learn</button>
   <button onclick={onsettings}>Settings</button>
@@ -93,5 +93,5 @@
   .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--vu) 60%, var(--vu-warn) 85%, var(--vu-bad) 97%); }
   .out { color: var(--muted); max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
   .bad { border-color: var(--bad); color: var(--bad-text); }
-  .load { color: var(--warn-text); }
+  .load { color: var(--warn-text); white-space: nowrap; }
 </style>

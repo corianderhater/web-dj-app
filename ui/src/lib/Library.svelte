@@ -6,6 +6,7 @@
   import { layout } from './layout.svelte'
   import MeterPicker from './MeterPicker.svelte'
   import { preview } from './preview.svelte'
+  import PlayIcon from './PlayIcon.svelte'
   import Soulseek from './Soulseek.svelte'
   import Splitter from './Splitter.svelte'
   import { ios } from './device'
@@ -29,13 +30,13 @@
   const NAMES = { playlist: 'Playlist name', folder: 'Folder name', tag: 'Tag name' }
   const EDIT = { playlist: 'edit_playlist', folder: 'edit_playlist_folder', tag: 'edit_tag' }
 
-  /** The icons over the sidebar: a name, and an outline in a 24 by 24 box. */
+  /** The icons over the sidebar: a name, and an outline in a 24 by 24 box. Soulseek has its own bird, pixel by pixel. */
   const SECTIONS = [
     { key: 'folders', name: 'Folders', icon: 'M3 5.5h6.5l2 2.5H21v11.5H3z' },
     { key: 'playlists', name: 'Playlists', icon: 'M3 6h13M3 11h9M3 16h6M17 18V9.5l4 1.5M17 18a2.3 2.3 0 1 1-4.6 0a2.3 2.3 0 1 1 4.6 0' },
     { key: 'tags', name: 'Tags', icon: 'M3 3.5h8.5L21 13l-8 8L3 11.5zM7.5 8h.01' },
     { key: 'sticks', name: 'USB sticks', icon: 'M6.5 10h11v11h-11zM8.5 10V3h7v7M11 6.5h.01M13 6.5h.01' },
-    { key: 'soulseek', name: 'Soulseek', icon: 'M7 17.5a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8M12 11.5V21M8.5 17.5L12 21l3.5-3.5' },
+    { key: 'soulseek', name: 'Soulseek', icon: 'M9 0h1v1h2v1h1v1h1v2h1v2h1v1h-2v-1h-1v2h2v1h1v-1h3v-1h2v-1h2v-1h1v3h-1v1h-1v1h-1v1h-1v1h-2v1h-1v1h-2v1h-1v1h-1v1h-1v1h-1v1h-2v2h-1v1h-1v-1h-3v-1h1v-1h2v-1h1v-1h1v-2h-1v-1h-3v-1h-2v-1h-1v-1h-1v-1h-1v-2h-1v-3h1v1h1v1h2v1h4v1h3v-2h-1v-4h-2v-2h2zM13 4h-1v1h1z' },
   ] as const
   type Section = (typeof SECTIONS)[number]['key']
 
@@ -583,7 +584,7 @@
         {const note = $derived(x.key === 'soulseek' && loading ? `, ${loading} on the way` : '')}
         <button class={['plain', { sel: section === x.key, over: over === `section ${x.key}` }]} aria-pressed={section === x.key}
           aria-label={x.name + note} title={x.name + note} onclick={() => openSection(x.key)} {...opens(x.key)}>
-          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d={x.icon} /></svg>
+          <svg class={{ bird: x.key === 'soulseek' }} viewBox={x.key === 'soulseek' ? '-1 0 25 24' : '0 0 24 24'} width="19" height="19" aria-hidden="true"><path d={x.icon} /></svg>
           {#if note}<small>{loading}</small>{/if}
         </button>
       {/each}
@@ -684,7 +685,7 @@
                   {const on = $derived(preview.playing(r.id))}
                   {const mine = $derived(app.snap.decks[0].track?.row.id === r.id)}
                   <button class={['cover', { on }]} aria-label="{on ? 'Pause' : 'Play'} {r.title}" onclick={() => preview.toggle(r.id)} ondblclick={(e) => e.stopPropagation()}>
-                    <Art id={r.id} size={34} /><b aria-hidden="true">{on ? '❚❚' : '▶'}</b></button>
+                    <Art id={r.id} size={34} /><b aria-hidden="true"><PlayIcon playing={on} size={12} /></b></button>
                   <span class="c-line"><Strip line={preview.lines.get(r.id)} at={mine ? app.frame.decks[0].position / (r.duration || 1) : 0} label="Outline of {r.title}" onseek={(x) => void preview.play(r.id, x)} /></span>
                 {:else}<Art id={r.id} size={24} />{/if}
                 <span class="c-title" title={r.path}>
@@ -760,6 +761,8 @@
   .sections button { position: relative; flex: 1; min-width: 0; min-height: 34px; padding: 0; display: grid; place-content: center; color: var(--muted); border-radius: var(--radius) var(--radius) 0 0; }
   .sections .sel { color: var(--text); border-bottom: 2px solid var(--text); border-radius: 0; }
   .sections svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+  /* One pixel of the bird is one on screen. */
+  .sections .bird { width: 25px; height: 24px; fill: currentColor; stroke: none; }
   .sections small { position: absolute; top: 2px; left: calc(50% + 5px); min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--shared); color: var(--on-accent); font-size: 10px; line-height: 14px; pointer-events: none; }
   h3 { display: flex; align-items: center; justify-content: space-between; margin: 10px 2px 2px 8px; font-size: 11.5px; font-weight: 600; color: var(--muted); overflow: hidden; white-space: nowrap; }
   h3 button { min-height: 22px; padding: 0 7px; }
@@ -798,7 +801,7 @@
   .listening .space .tr { border-bottom: 1px solid var(--line); }
   .space .c-line { height: 24px; }
   .cover { position: relative; min-height: 0; padding: 0; border: 0; background: none; }
-  .cover b { position: absolute; inset: 0; display: grid; place-content: center; font-size: 11px; color: #fff; background: #17181a99; opacity: 0; }
+  .cover b { position: absolute; inset: 0; width: 24px; height: 24px; margin: auto; display: grid; place-content: center; border-radius: 50%; color: #fff; background: #17181acc; opacity: 0; }
   .tr:hover .cover b, .cover:focus-visible b, .cover.on b { opacity: 1; }
   .th { border-block: 1px solid var(--line); height: 28px; padding-right: 23px; }
   .th .c-tags, .th .c-line { color: var(--muted); font-size: 12px; }

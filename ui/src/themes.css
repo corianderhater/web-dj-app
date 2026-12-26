@@ -41,32 +41,30 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
 
 [data-theme='wood-light'] {
   color-scheme: light;
-  --bg: #94683d; --panel: #deba89; --sheet: #f3e6cf; --raised: #f5e6ca; --hover: #fdf3df; --pressed: #cfa670;
-  --line: #b98f5e; --line-strong: #8c6437; --text: #2b1a0b; --muted: #573b1d; --soft: #4a3219;
+  --bg: #5f3c1d; --panel: #d3a773; --sheet: #f3e6cf; --raised: #f1dcb6; --hover: #fdf3df; --pressed: #cfa670;
+  --line: #b98f5e; --line-strong: #8c6437; --text: #241406; --muted: #432a10; --soft: #4a3219;
   --deck1: #0f5868; --deck2: #a03a14; --shared: #2c652c; --warn: #754700; --bad: #9c201d; --on-accent: #fff8ea;
   --cue: #8a4a00; --bad-text: #9c201d; --vu: #5b9a4c; --filter: #2b1a0b; --on-filter: #fff8ea;
   --field: #fffaf0; --pop: #f8ecd6; --well: #7a5230; --row: #ead7b6; --row-sel: #cfd9cf;
   --note: #fbe3a0; --on-note: #4a3000; --tag-ink: 45%; --shade: #4a2c0c66;
-  --sheen: linear-gradient(#ffffff70, #ffffff00 45%, #7a4b1826); --sheen-on: linear-gradient(#ffffff38, #ffffff00 50%, #00000026); --edge: inset 0 1px #fff9, 0 1px 2px #5a37104d;
+  --sheen: var(--light), var(--grain) 0 0 / 640px; --edge: var(--key);
   --cap-hi: #fbeed6; --cap: #e3c497; --cap-lo: #c79c66; --cap-edge: #6d4a24;
-  --knob-face: linear-gradient(#f9ead0, #d2a873); --knob-shadow: inset 0 1px #fffa, 0 2px 3px #5a371066;
-  --texture: url('./textures/wood-light.webp');
+  --texture: url('./textures/wood-light.webp') 0 0 / 2048px;
   --wave-bg: #f7ecd8; --wave-ruler: #e6d1ab; --wave-line: #2b1a0b; --wave-shared: #2c652c;
   --wave-deck1: #0f5868; --wave-deck2: #a03a14; --wave-low1: #6fa7b0; --wave-low2: #d98a62; --wave-mid: #7b5227; --wave-high: #2b1a0b;
 }
 
 [data-theme='wood-dark'] {
-  --bg: #140b06; --panel: #3d2618; --sheet: #22140c; --raised: #2a180e; --hover: #40281a; --pressed: #5d3f27;
+  --bg: #0d0603; --panel: #472a1a; --sheet: #22140c; --raised: #2a180e; --hover: #40281a; --pressed: #5d3f27;
   --line: #1c1009; --line-strong: #80603a; --text: #f5e8d2; --muted: #cdb08c; --soft: #dcc7a8;
   --deck1: #86cbc4; --deck2: #eda64e; --shared: #a5c96e; --warn: #f0c44c; --bad: #ef7460; --on-accent: #1c0f07;
   --cue: #f0c44c; --bad-text: #ffab9b; --vu: #8fb35a; --filter: #f2dcae; --on-filter: #2a180e;
   --field: #160c06; --pop: #2a190f; --well: #0e0703; --row: #2f1d12; --row-sel: #54381f;
   --note: #4a3510; --on-note: #ffe3a0; --shade: #000c;
-  --sheen: linear-gradient(#ffdca01f, #ffdca000 50%, #00000033); --edge: inset 0 1px #ffdca026, 0 1px 2px #0008;
+  --sheen: var(--light), var(--grain) 0 0 / 640px; --edge: var(--key);
   --cap-hi: #e6c681; --cap: #b98f49; --cap-lo: #7c5a26; --cap-edge: #1c1009; --cap-line: #2a180e;
-  --knob-face: conic-gradient(#d9b56c, #8d692f, #f0d596, #8d692f, #d9b56c, #8d692f, #f0d596, #8d692f, #d9b56c);
-  --knob-shadow: 0 2px 4px #000a; --needle: #1c0f07;
-  --texture: url('./textures/wood-dark.webp');
+  --needle: #1c0f07;
+  --texture: url('./textures/wood-dark.webp') 0 0 / 2048px;
   --wave-bg: #120a05; --wave-ruler: #22140c; --wave-line: #f5e8d2; --wave-shared: #a5c96e;
   --wave-deck1: #86cbc4; --wave-deck2: #eda64e; --wave-low1: #2f7f7b; --wave-low2: #b5571f; --wave-mid: #e0a850; --wave-high: #fff3da;
 }
@@ -152,8 +150,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   content: ''; height: 9px; flex: none; margin: -6px -10px 0; background:
     radial-gradient(circle, #dddcd8 1.7px, #0000 2.2px) 0 0 / 9px 9px, #17171a;
 }
-[data-theme='turntable'] .transport .play { box-shadow: var(--edge), inset 0 -3px var(--accent); }
-[data-theme='turntable'] .transport button { letter-spacing: 0.04em; }
+[data-theme='turntable'] .transport .play { box-shadow: var(--edge), inset 0 0 0 2px var(--accent); }
 
 /* Notes on a phone: rounded cards on grey or black, grey fills instead of borders, yellow for what is chosen. */
 [data-theme='notes-light'] {
@@ -199,7 +196,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
 [data-theme^='notes'] dialog { border-color: transparent; border-radius: 16px; }
 [data-theme^='notes'] .popover { border-color: var(--line); border-radius: 13px; }
 
-/* Print: black Times on white, no colour. Soft grey fills with rounded corners instead of borders.
+/* Print: black Times on white, and a lime highlighter for what is on, chosen or playing. Soft grey fills with rounded corners instead of borders.
    Greys tell the decks and the frequencies apart. Covers, hot cues and cue marks keep their colours,
    because those are the music's and not the look's. */
 [data-theme='times'] {
@@ -207,18 +204,18 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --bg: #ffffff; --panel: #ffffff; --sheet: #ffffff; --raised: #f0f0f0; --hover: #e4e4e4; --pressed: #d0d0d0;
   --line: #e6e6e6; --line-strong: #b4b4b4; --text: #000000; --muted: #555555; --soft: #222222;
   --deck1: #000000; --deck2: #6a6a6a; --shared: #000000; --warn: #000000; --bad: #000000; --on-accent: #ffffff;
-  --cue: #000000; --bad-text: #000000; --vu: #a8a8a8; --vu-warn: #5a5a5a; --vu-bad: #000000; --filter: #f0f0f0; --on-filter: #000000;
-  --field: #f0f0f0; --pop: #ffffff; --well: #e4e4e4; --row: #f7f7f7; --row-sel: #e4e4e4;
-  --note: #f0f0f0; --on-note: #000000; --tag-ink: 0%; --shade: #00000030; --radius: 6px;
+  --cue: #000000; --bad-text: #000000; --vu: #b8f500; --vu-warn: #5a5a5a; --vu-bad: #000000; --filter: #f0f0f0; --on-filter: #000000;
+  --field: #f0f0f0; --pop: #ffffff; --well: #e4e4e4; --row: #f7f7f7; --row-sel: #e6ff99;
+  --note: #e6ff99; --on-note: #000000; --tag-ink: 0%; --shade: #00000030; --radius: 6px; --lime: #b8f500;
   --knob-face: #f0f0f0;
   --font: 'Times New Roman', Times, 'Liberation Serif', serif;
   --wave-bg: #ffffff; --wave-ruler: #f0f0f0; --wave-line: #000000; --wave-shared: #000000;
-  --wave-deck1: #000000; --wave-deck2: #6a6a6a; --wave-low1: #a6a6a6; --wave-low2: #c2c2c2; --wave-mid: #5e5e5e; --wave-high: #000000;
+  --wave-deck1: #000000; --wave-deck2: #6a6a6a; --wave-low1: #b8f500; --wave-low2: #b8f500; --wave-mid: #5e5e5e; --wave-high: #000000;
 }
 /* Times has small letters, so they are drawn as tall as those of the other looks. Lines keep their height. */
 html[data-theme='times'], html[data-theme='times'] .deck .title b:not(#_) { font-size-adjust: 0.5; }
 html[data-theme='times'] :is(button, select, input) { border-color: transparent; }
-html[data-theme='times'] :is(.pad:not(.set) > button, .meterbtn, .looks button, .popover, dialog, .toasts > div, .knob .dial i):not(#_) { border-color: transparent; }
+html[data-theme='times'] :is(.pad:not(.set) > button, .meterbtn, .looks button, .popover, dialog, .toasts > div, .knob:not(.square) .dial i):not(#_) { border-color: transparent; }
 html[data-theme='times'] .art:not(#_) { outline: 0; border-radius: 4px; }
 /* Solid caps in the colour of the deck, with a white line. */
 html[data-theme='times'] .fader { --cap-hi: var(--color); --cap: var(--color); --cap-lo: var(--color); --cap-edge: transparent; --cap-line: #ffffff; }
@@ -226,7 +223,14 @@ html[data-theme='times'] .fader :is(.cap, .slot):not(#_) { box-shadow: none; }
 html[data-theme='times'] .knob.white path:not(.track) { stroke: var(--text) !important; }
 html[data-theme='times'] .tag:not(#_) { background: #00000014; border-radius: 5px; }
 html[data-theme='times'] .dot { filter: grayscale(1); }
-html[data-theme='times'] input { accent-color: var(--text); }
+html[data-theme='times'] input { accent-color: var(--lime); }
 html[data-theme='times'] dialog::backdrop { background: #ffffffb0; }
-/* Brighter black is still black, so what is on answers the pointer by getting lighter. */
-html[data-theme='times'] button:is(.on, .primary):hover { filter: none; opacity: 0.8; }
+/* The highlighter. White cannot be read on lime, so whatever lies on it is black. */
+html[data-theme='times'] button:is(.on, .primary):not(#_) { background: var(--lime); color: #000000; }
+html[data-theme='times'] .recbtn.on i:not(#_) { background: #000000; }
+html[data-theme='times'] :is(.sections small, .ghost):not(#_) { background: var(--lime); color: #000000; }
+html[data-theme='times'] .library .item.sel { background: var(--lime); }
+html[data-theme='times'] .modes [aria-pressed='true'] { border-bottom: 3px solid var(--lime); }
+html[data-theme='times'] .library .sections .sel { border-bottom: 3px solid var(--lime); }
+html[data-theme='times'] .looks [aria-checked='true'] { background: var(--row-sel); }
+html[data-theme='times'] .strip { --deck1: #a2dc00; }

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { app } from './app.svelte'
 
-  interface Props { label: string; action: string; value: number; center?: boolean; size?: number; color?: string; white?: boolean; reset?: number }
-  let { label, action, value, center = false, size = 38, color = 'var(--text)', white = false, reset }: Props = $props()
+  interface Props { label: string; action: string; value: number; center?: boolean; size?: number; color?: string; white?: boolean; /** A square cap, for a knob that is not one of the row it stands in. */ square?: boolean; reset?: number; /** Shown instead of the label. */ icon?: Snippet }
+  let { label, action, value, center = false, size = 38, color = 'var(--text)', white = false, square = false, reset, icon }: Props = $props()
 
   // While dragging, the knob follows the hand and not the echo from the engine.
   let local = $state<number | null>(null)
@@ -46,13 +47,13 @@
 </script>
 
 <div
-  class={['knob', { white }]} role="slider" tabindex="0" aria-label={label} aria-valuemin="0" aria-valuemax="100"
+  class={['knob', { white, square }]} role="slider" tabindex="0" aria-label={label} aria-valuemin="0" aria-valuemax="100"
   aria-valuenow={Math.round(v * 100)} data-action={action} title="{label} (double-click to reset)"
   onpointerdown={down} onpointermove={move} onpointerup={() => (local = null)} onpointercancel={() => (local = null)}
   ondblclick={() => set(reset ?? 0.5)} onwheel={wheel} onkeydown={key}
 >
-  <span>{label}</span>
-  <div class="dial"><i></i><svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true">
+  <span>{#if icon}{@render icon()}{:else}{label}{/if}</span>
+  <div class="dial"><i style:rotate={square ? `${angle}deg` : null}></i><svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true">
     <path d={arc(-135, 135)} class="track" />
     {#if Math.abs(angle - (center ? 0 : -135)) > 1}<path d={arc(center ? 0 : -135, angle)} style:stroke={color} />{/if}
     <line x1="20" y1="16" x2="20" y2="9.5" transform="rotate({angle} 20 20)" />
@@ -69,6 +70,8 @@
   /* The cap is HTML, because SVG shapes cannot have CSS gradients. */
   i { position: absolute; inset: 20%; border-radius: 50%; background: var(--knob-face); border: 1px solid var(--line-strong); box-shadow: var(--knob-shadow); }
   line { stroke: var(--needle); stroke-width: 2.4; stroke-linecap: round; }
+  .square .dial i { inset: 22%; border: 1.5px solid var(--text); border-radius: 2px; }
+  .square span { color: var(--text); font-weight: 600; }
   .white i { background: var(--filter); border-color: var(--filter); }
   .white line { stroke: var(--on-filter); }
 </style>

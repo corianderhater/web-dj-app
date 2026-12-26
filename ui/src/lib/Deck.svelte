@@ -8,6 +8,7 @@
   import { layout } from './layout.svelte'
   import MeterPicker from './MeterPicker.svelte'
   import Overview from './Overview.svelte'
+  import PlayCue from './PlayCue.svelte'
   import type { Cue } from './types'
 
   let { d }: { d: 0 | 1 } = $props()
@@ -184,8 +185,7 @@
   {/if}
 
   <div class="transport">
-    <button class="cue" {@attach act(`${id}.cue`)} disabled={!t}>Cue</button>
-    <button class={['play', { on: st.playing }]} {@attach act(`${id}.play`)} disabled={!t} aria-pressed={st.playing}>{st.playing ? 'Pause' : 'Play'}</button>
+    <PlayCue {d} />
     <!-- What is still running in a hidden section can be seen and stopped here. -->
     {#if st.loop_active && !layout.shows('loops')}<button class="on" {@attach act(`${id}.loop.toggle`)} title="Leave the loop">Loop</button>{/if}
     {#if c.fx_on && !layout.shows('fx')}<button class="on" {@attach act(`${id}.fx.on`)} title="Turn the effect off">FX</button>{/if}
@@ -239,11 +239,7 @@
   .col { display: grid; gap: 4px; align-content: start; width: 74px; }
   .col button, .col select { padding-inline: 4px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-  .transport { display: flex; gap: 6px; }
-  .transport .cue { flex: 1; }
-  .transport .play { flex: 2; }
-  .transport button { height: 32px; font-size: 15px; font-weight: 600; }
-  .cue { color: var(--cue); }
+  .transport { display: flex; align-items: center; gap: 8px; }
   /* A low deck has no height for a tempo fader, so it lies in a row of its own. */
   .body.short { flex-direction: column; gap: 4px; }
   .short .left { flex: none; }

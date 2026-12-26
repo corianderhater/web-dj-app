@@ -12,7 +12,9 @@
   import Player from './lib/Player.svelte'
   import Settings from './lib/Settings.svelte'
   import Splitter from './lib/Splitter.svelte'
+  import { theme } from './lib/theme.svelte'
   import TopBar from './lib/TopBar.svelte'
+  import Water from './lib/Water.svelte'
   import Waveforms from './lib/Waveforms.svelte'
 
   let settings = $state(false)
@@ -73,6 +75,7 @@
 
 <svelte:window onkeydown={keydown} onkeyup={keyup} onblur={releaseAll} onpointerdowncapture={learnPick} oncontextmenu={(e) => e.preventDefault()} ondragover={refuse} ondrop={refuse} />
 
+{#if theme.key === 'water'}<Water />{/if}
 {#if app.ready}
   <div class={['app', layout.mode]} bind:this={main} style:--waves={waves ? `${waves}px` : null}>
     <TopBar onsettings={() => (settings = true)} />

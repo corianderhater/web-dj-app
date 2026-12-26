@@ -6,11 +6,12 @@ export const THEMES = [
   { key: 'notes-light', name: 'Light notes' },
   { key: 'notes-dark', name: 'Dark notes' },
   { key: 'paper', name: 'Paper' },
-  { key: 'times', name: 'Black and white' },
+  { key: 'times', name: 'Times and lime' },
   { key: 'wood-light', name: 'Light wood' },
   { key: 'wood-dark', name: 'Dark wood' },
   { key: 'metal-light', name: 'Light metal' },
   { key: 'metal-dark', name: 'Dark metal' },
+  { key: 'water', name: 'Water' },
   { key: 'synth', name: 'Pocket synth' },
   { key: 'turntable', name: 'Vintage turntable' },
 ] as const

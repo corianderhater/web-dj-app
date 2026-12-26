@@ -1,0 +1,91 @@
+/* The two wood looks as things made of wood: boards with joints between them, keys with a grain of their
+   own, routed slots and turned knobs. Their colours are in themes.css. The selectors outrank the
+   components' own rules, which load later. */
+
+[data-theme='wood-dark'] {
+  --grain: url('./textures/wood-dark-grain.webp'); --board: url('./textures/wood-dark.webp');
+  --light: linear-gradient(#ffdfa826, #ffdfa80a 40%, #0000 60%, #0000004d);
+  --key: inset 0 1px #ffe0ac3d, inset 1px 0 #ffe0ac14, inset 0 -2px 1px #0000006b, 0 0 0 1px #0d0603, 0 1px 0 1px #ffd9a01c, 0 3px 5px #0000008c;
+  --key-down: inset 0 2px 5px #000000b3, 0 0 0 1px #0d0603, 0 1px 0 1px #ffd9a01c;
+  --panel-edge: inset 0 1px #ffdca033, inset 1px 0 #ffdca014, inset -1px 0 #0006, inset 0 -2px 2px #0007, inset 0 0 46px #0006;
+  --groove: inset 0 2px 4px #000, inset 0 0 0 1px #000a, 0 1px #ffdca02e;
+  --glass: inset 0 2px 7px #000d, inset 0 0 0 1px #000a, 0 1px #ffdca02e;
+  --stain: #1f120bd4; --carved: 0 1px 1px #000a;
+  --cap-shape: linear-gradient(#fbe7b4, #d8b468 9%, #a87f3d 26%, #8a642b 45%, #1c1009 46%, #1c1009 55%, #c9a55c 56%, #b58d48 76%, #e3c27c 90%, #6e4e20);
+  --cap-shape-h: linear-gradient(90deg, #fbe7b4, #d8b468 9%, #a87f3d 26%, #8a642b 44%, #1c1009 45%, #1c1009 56%, #c9a55c 57%, #b58d48 76%, #e3c27c 90%, #6e4e20);
+  --cap-shadow: 0 1px 1px #000c, 0 5px 7px #0009;
+  --turned: radial-gradient(circle, #0000 57%, #3a260dcc 60%, #0000 66%), radial-gradient(circle at 34% 26%, #fff3cf99, #0000 48%),
+    repeating-conic-gradient(#0000 0 7deg, #2a190866 7deg 12deg), linear-gradient(145deg, #ecd08b, #a47a38 55%, #6d4c1f);
+  --knob-cast: 0 0 0 1px #160b05, 0 3px 5px #000c;
+}
+[data-theme='wood-light'] {
+  --grain: url('./textures/wood-light-grain.webp'); --board: url('./textures/wood-light.webp');
+  --light: linear-gradient(#ffffff80, #ffffff1f 40%, #fff0 60%, #6b3f1433);
+  --key: inset 0 1px #ffffffb8, inset 1px 0 #ffffff57, inset 0 -2px 1px #7a48193d, 0 0 0 1px #7d512a, 0 1px 0 1px #fff3dc80, 0 3px 4px #4a2c0c61;
+  --key-down: inset 0 2px 4px #4a2c0c85, 0 0 0 1px #7d512a, 0 1px 0 1px #fff3dc80;
+  --panel-edge: inset 0 1px #fff3dcc7, inset 1px 0 #fff3dc66, inset -1px 0 #6b3f1457, inset 0 -2px 2px #6b3f1457, inset 0 0 46px #7a481938;
+  --groove: inset 0 2px 3px #2b1405b3, inset 0 0 0 1px #4a2c0c8c, 0 1px #fff3dca6;
+  --glass: inset 0 2px 6px #4a2c0c80, inset 0 0 0 1px #6b3f1480, 0 1px #fff3dca6;
+  --stain: #f5e9d4d1; --carved: 0 1px #fff3dc8c;
+  --cap-shadow: 0 1px 1px #4a2c0c80, 0 5px 6px #4a2c0c61;
+  --turned: radial-gradient(circle, #0000 58%, #7a48196b 62%, #0000 67%), radial-gradient(circle at 34% 26%, #ffffffd9, #fff0 52%),
+    radial-gradient(circle at 60% 72%, #6b3f1473, #0000 62%);
+  --knob-cast: 0 0 0 1px #6d4a24, 0 3px 4px #4a2c0c80;
+}
+/* Here and not above, because every fader has its own --color. */
+[data-theme='wood-light'] .fader {
+  --cap-shape: linear-gradient(#fff9, #fff0 14%, #6b3f1440 45%, var(--color) 46%, var(--color) 55%, #ffffff8c 56%, #fff0 80%, #6b3f1466);
+  --cap-shape-h: linear-gradient(90deg, #fff9, #fff0 14%, #6b3f1440 44%, var(--color) 45%, var(--color) 56%, #ffffff8c 57%, #fff0 80%, #6b3f1466);
+}
+
+/* Boards. Each is cut from another place of the tile, so that no two look alike. */
+html[data-theme^='wood'] :is(.app > header, .deck, .mixer, .player) { box-shadow: var(--panel-edge); text-shadow: var(--carved); }
+html[data-theme^='wood'] .app > header { background-position: -300px -540px; border-bottom-color: var(--bg); }
+html[data-theme^='wood'] .decks > .deck { background-position: -60px -110px; }
+html[data-theme^='wood'] .decks > .mixer { background-position: -760px -640px; }
+html[data-theme^='wood'] .decks > .mixer ~ .deck { background-position: -1130px -150px; }
+html[data-theme^='wood'] .app > .decks { gap: 3px; background: var(--bg); }
+html[data-theme^='wood'] .decks.cut :is(.head, .transport) { background-position: -60px -560px; }
+
+/* The library is the same wood under a stain, dark or pale enough to read long lists on. */
+html[data-theme^='wood'] :is(.app > .library, .app > .mix) { background-image: linear-gradient(var(--stain), var(--stain)), var(--board); background-position: 0 0, -200px -420px; }
+
+/* Joints between the boards, with a small handle. */
+html[data-theme^='wood'] .splitter { box-shadow: inset 0 2px 3px #0008, inset 0 -1px #ffdca01f; }
+html[data-theme^='wood'] .splitter::before { background: linear-gradient(var(--cap-hi), var(--cap-lo)); box-shadow: 0 1px 2px #000a; }
+
+/* Keys: a bevelled block in a routed gap, with grain showing through paint and stain alike. */
+html[data-theme^='wood'] :is(button:not(.plain, .item, .tag, .x, .cover), select):not(#_) {
+  border-color: transparent; background-image: var(--light), var(--grain); background-size: auto, 640px; background-clip: padding-box, border-box; box-shadow: var(--key);
+}
+html[data-theme^='wood'] .deck .pad > button:not(.x, #_) { border-bottom-color: var(--pad); }
+html[data-theme^='wood'] :is(button:not(.plain, .item, .tag, .x, .cover)):active:not(:disabled, #_) { box-shadow: var(--key-down); background-image: var(--grain); background-size: 640px; translate: 0 1px; }
+html[data-theme^='wood'] :is(button, select):disabled:not(#_) { opacity: 0.55; }
+/* Neighbours must not share their grain. */
+html[data-theme^='wood'] :is(button, select):not(#_):nth-child(3n + 1) { background-position: 0 0, -40px -30px; }
+html[data-theme^='wood'] :is(button, select):not(#_):nth-child(3n + 2) { background-position: 0 0, -290px -140px; }
+html[data-theme^='wood'] :is(button, select):not(#_):nth-child(3n) { background-position: 0 0, -470px -215px; }
+html[data-theme^='wood'] .pad:nth-child(3n + 2) > button:first-child:not(#_) { background-position: 0 0, -210px -90px; }
+html[data-theme^='wood'] .pad:nth-child(3n) > button:first-child:not(#_) { background-position: 0 0, -530px -180px; }
+html[data-theme^='wood'] .num:not(#_) { background-image: var(--light), var(--grain); background-size: auto, 640px; box-shadow: var(--groove); text-shadow: none; }
+/* Paint covers most of the grain, so that the words on it stay easy to read. */
+html[data-theme^='wood'] button:is(.on, .primary):not(.plain, #_, #_) {
+  --paint: color-mix(in srgb, var(--accent, var(--shared)) 55%, transparent); text-shadow: none;
+  background-image: var(--light), linear-gradient(var(--paint), var(--paint)), var(--grain); background-size: auto, auto, 640px; background-position: 0 0, 0 0, -290px -140px;
+}
+html[data-theme^='wood'] .seg button.on:not(.plain, #_, #_) { --paint: transparent; box-shadow: var(--key-down); }
+html[data-theme^='wood'] button.primary:not(.plain, #_, #_) { --paint: color-mix(in srgb, var(--shared) 55%, transparent); }
+
+/* Things let into the wood. */
+html[data-theme^='wood'] input:not([type='checkbox'], [type='range']) { border-color: transparent; box-shadow: var(--groove); }
+html[data-theme^='wood'] .fader .slot.slot { inset: 8px calc(50% - 3px); border-radius: 3px; box-shadow: var(--groove); }
+html[data-theme^='wood'] .fader.horizontal .slot.slot { inset: calc(50% - 3px) 8px; }
+html[data-theme^='wood'] :is(.vu, .meter > div):not(#_) { box-shadow: var(--groove); }
+html[data-theme^='wood'] :is(.deck, .player) .art { box-shadow: var(--groove); outline: 0; }
+html[data-theme^='wood'] :is(.overview, .waves)::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; box-shadow: var(--glass); }
+
+/* Fader caps and knobs: brass on walnut, turned maple on oak. */
+html[data-theme^='wood'] .fader .cap.cap { background: var(--cap-shape), var(--grain) -120px -60px / 400px, var(--cap); border-radius: 3px; box-shadow: var(--cap-shadow); }
+html[data-theme^='wood'] .fader.horizontal .cap.cap { background: var(--cap-shape-h), var(--grain) -120px -60px / 400px, var(--cap); }
+html[data-theme^='wood'] .knob .dial i { inset: 18%; border: 0; background: var(--turned), var(--grain) -80px -40px / 300px, var(--cap); box-shadow: var(--knob-cast); }
+html[data-theme^='wood'] .knob.white .dial i { background: radial-gradient(circle at 34% 24%, #ffffff8c, #fff0 45%), radial-gradient(circle at 60% 78%, #0006, #0000 60%), var(--filter); }

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { act } from './act'
   import { app } from './app.svelte'
   import Art from './Art.svelte'
   import Fader from './Fader.svelte'
   import { clock } from './format'
+  import PlayCue from './PlayCue.svelte'
   import { outlines, preview } from './preview.svelte'
   import Strip from './Strip.svelte'
 
@@ -37,8 +37,7 @@
     <b title={t?.row.path}>{view.loading ? 'Loading…' : (t?.row.title ?? 'Nothing chosen')}</b>
     <span>{t?.row.artist || (t ? '' : 'Click a waveform in the list to listen')}</span>
     <div class="transport">
-      <button class={['play', { on: st.playing }]} {@attach act('deck1.play')} disabled={!t} aria-pressed={st.playing}>{st.playing ? 'Pause' : 'Play'}</button>
-      <button {@attach act('deck1.cue')} disabled={!t}>Cue</button>
+      <PlayCue d={0} />
     </div>
   </div>
   <div class="wave">
@@ -67,8 +66,7 @@
   .about b, .about > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 18px; }
   .about b { font: 600 15px/1.35 var(--title); }
   .about > span { color: var(--muted); }
-  .transport { display: flex; gap: 6px; margin-top: 8px; }
-  .play { min-width: 74px; font-weight: 600; --accent: var(--deck1); }
+  .transport { display: flex; gap: 8px; margin-top: 8px; }
   .wave { display: grid; gap: 4px; min-width: 0; }
   .line { position: relative; height: 62px; }
   .line i { position: absolute; top: 0; width: 2px; height: 9px; margin-left: -1px; pointer-events: none; }

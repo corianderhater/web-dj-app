@@ -1,6 +1,8 @@
 import { mount } from 'svelte'
 import './app.css'
 import './themes.css'
+import './wood.css'
+import './water.css'
 import App from './App.svelte'
 import { ios } from './lib/device'
 
