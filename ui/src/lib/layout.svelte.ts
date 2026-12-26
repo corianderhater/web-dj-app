@@ -1,3 +1,5 @@
+import { ios } from './device'
+
 export const SECTIONS = [
   { key: 'cues', name: 'Hot cues' },
   { key: 'loops', name: 'Loops' },
@@ -14,7 +16,7 @@ export type Mode = 'preview' | 'performance'
 /** Which groups of buttons are on screen. Keys and controllers work for hidden ones too. */
 class Layout {
   /** Preview: the library with a simple player. Performance: two decks and the mixer. */
-  mode = $state<Mode>(localStorage.getItem('mode') === 'preview' ? 'preview' : 'performance')
+  mode = $state<Mode>((localStorage.getItem('mode') ?? (ios ? 'preview' : '')) === 'preview' ? 'preview' : 'performance')
   hidden = $state.raw<string[]>((localStorage.getItem('hidden') ?? '').split(',').filter(Boolean))
   /** Rows of buttons on the left of a deck. */
   readonly rows = $derived(+this.shows('cues') + 2 * +this.shows('loops') + +(this.shows('jump') || this.shows('grid')) + 2 * +this.shows('fx'))

@@ -98,6 +98,21 @@ fn find(id: Option<&str>) -> Result<Device> {
     }
 }
 
+/// Tells iOS that this app plays music: it is heard with the ringer off, and goes on
+/// while the screen is locked.
+#[cfg(target_os = "ios")]
+fn open_session() -> Result<()> {
+    use objc2_avf_audio::{AVAudioSession, AVAudioSessionCategoryPlayback};
+    // SAFETY: the session is a singleton that any thread may use.
+    unsafe {
+        let session = AVAudioSession::sharedInstance();
+        let playback = AVAudioSessionCategoryPlayback.context("iOS has no playback category")?;
+        session.setCategory_error(playback).map_err(|e| anyhow::anyhow!("iOS refused playback: {e}"))?;
+        session.setActive_error(true).map_err(|e| anyhow::anyhow!("iOS refused to start the sound: {e}"))?;
+    }
+    Ok(())
+}
+
 pub struct AudioOutput {
     /// The audio callback is the only user while a stream runs; the lock is taken from
     /// other threads only between streams, so the callback never waits for it.
@@ -124,6 +139,8 @@ impl AudioOutput {
     pub fn start(&mut self, cfg: &OutputConfig) -> Result<OutputStatus> {
         self.stop();
         self.lost = Default::default();
+        #[cfg(target_os = "ios")]
+        open_session()?;
         let main = find(cfg.main.as_deref())?;
         let main_cfg = main.default_output_config().context("the sound device refused to open")?;
         let (channels, rate) = (main_cfg.channels() as usize, main_cfg.sample_rate());

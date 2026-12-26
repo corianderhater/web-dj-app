@@ -284,3 +284,26 @@ fn covers_come_from_the_tags_or_the_folder() {
     assert_eq!(l.artwork(t).as_deref(), Some(&b"front"[..]));
     assert_eq!(l.artwork(999), None);
 }
+
+#[test]
+fn moved_folder_keeps_playlists() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("ż1/Documents"), dir.path().join("second/Documents"));
+    std::fs::create_dir_all(old.join("sub")).unwrap();
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    short(&old.join("sub/One.wav"));
+    let l = Library::in_memory().unwrap();
+    l.add_folder(&old).unwrap();
+    l.scan(&old).unwrap();
+    let id = l.query(&Query::default()).unwrap().rows[0].id;
+    l.create_playlist_with("Set", &[id]).unwrap();
+
+    std::fs::rename(&old, &new).unwrap();
+    l.move_folder(&old, &new).unwrap();
+    assert_eq!(l.folders().unwrap(), std::slice::from_ref(&new));
+    assert_eq!(l.scan(&new).unwrap(), ScanResult::default());
+    let rows = l.query(&Query::default()).unwrap().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].id, Path::new(&rows[0].path)), (id, new.join("sub/One.wav").as_path()));
+    assert_eq!(l.playlists().unwrap()[0].tracks, 1);
+}

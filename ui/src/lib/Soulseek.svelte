@@ -2,7 +2,7 @@
   import { app } from './app.svelte'
   import { bytes, clock } from './format'
   import Shared from './Shared.svelte'
-  import type { Download, Hit } from './types'
+  import type { Download, Hit, PlaylistInfo } from './types'
 
   let { query = $bindable() }: { query: string } = $props()
 
@@ -33,6 +33,16 @@
   const search = () => app.call('soulseek_search', { query })
   function download(h: Hit) {
     if (!h.blocked) void app.call('soulseek_download', { user: h.user, path: h.path, size: h.size })
+  }
+  let lists = $state.raw<PlaylistInfo[]>([])
+  const loadLists = async () => { lists = ((await app.call<PlaylistInfo[]>('playlists')) ?? []).filter((l) => !l.device) }
+  $effect(() => { if (finished.length) void loadLists() })
+  async function addTo(d: Download, select: HTMLSelectElement) {
+    const list = lists.find((l) => l.id === Number(select.value))
+    select.value = ''
+    if (!list) return
+    const done = await app.call<number | null>('edit_playlist', { edit: { op: 'add', id: list.id, tracks: [d.track] } })
+    if (done !== undefined) app.toast(`Added to ${list.name}`)
   }
   const remove = (d: Download) => app.call('soulseek_remove', { id: d.id })
 
@@ -137,6 +147,12 @@
           <span class={d.state === 'failed' ? 'bad' : 'soft'} title={progress(d)}>{progress(d)}</span>
           <div class="row">
             {#if d.track !== null}
+              {#if lists.length}
+                <select aria-label="Add {d.name} to a playlist" onchange={(e) => addTo(d, e.currentTarget)}>
+                  <option value="">Add to playlist</option>
+                  {#each lists as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+                </select>
+              {/if}
               {#each [0, 1] as n (n)}<button onclick={() => app.load(n, d.track!)}>Deck {n + 1}</button>{/each}
             {/if}
             {#if d.state === 'failed'}<button onclick={() => app.call('soulseek_retry', { id: d.id })}>Try again</button>{/if}

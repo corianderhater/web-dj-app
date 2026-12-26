@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "org.offlinedj.ios",
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "16.0",
+      "frameworks": ["AVFoundation", "AudioToolbox", "CoreAudio", "CoreMIDI"]
+    }
+  }
+}

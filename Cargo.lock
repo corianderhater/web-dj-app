@@ -167,11 +167,14 @@ name = "app-local"
 version = "0.1.0"
 dependencies = [
  "cdj-export",
+ "chrono",
  "core-model",
  "engine",
  "keepawake",
  "library",
  "midi",
+ "objc2",
+ "objc2-ui-kit",
  "serde",
  "session",
  "tauri",
@@ -1781,6 +1784,7 @@ dependencies = [
  "decode",
  "flacenc",
  "hound",
+ "objc2-avf-audio",
  "rtrb",
  "serde",
  "stretch-sys",
@@ -5200,6 +5204,7 @@ version = "0.1.0"
 dependencies = [
  "analysis",
  "anyhow",
+ "apple-native-keyring-store",
  "cdj-export",
  "chrono",
  "core-model",
@@ -5207,6 +5212,7 @@ dependencies = [
  "engine",
  "hound",
  "keyring",
+ "keyring-core",
  "library",
  "midi",
  "rekordbox",

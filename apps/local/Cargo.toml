@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "app_local_lib"
+# iOS links the static library into its own app.
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [[bin]]
 name = "offline-dj"
 path = "src/main.rs"
@@ -20,9 +25,16 @@ cdj-export.workspace = true
 midi.workspace = true
 session.workspace = true
 serde.workspace = true
-keepawake = "0.5"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+keepawake = "0.5"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+chrono.workspace = true
+objc2 = "0.6"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -1,0 +1,37 @@
+name: iOS app
+
+# Started by hand. The app is not signed; Sideloadly does that when it installs it.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Rust for iOS
+        run: rustup toolchain install && rustup target add aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/wasm-pack"
+          curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/v0.14.0/wasm-pack-v0.14.0-aarch64-apple-darwin.tar.gz | tar xz --strip-components 1 -C "$RUNNER_TEMP/wasm-pack"
+          echo "$RUNNER_TEMP/wasm-pack" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run wasm
+      - name: Make the Xcode project
+        run: npm run tauri -- ios init --ci
+      - name: Build
+        run: npm run tauri -- ios build --ci --no-sign --target aarch64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: offline-dj-ios
+          path: apps/local/gen/apple/build/**/*.ipa
+          if-no-files-found: error

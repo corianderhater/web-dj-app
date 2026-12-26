@@ -228,6 +228,22 @@ impl Library {
         Ok(())
     }
 
+    /// Follows a folder that is now somewhere else, keeping its tracks and playlists.
+    pub fn move_folder(&self, from: &Path, to: &Path) -> Result<()> {
+        let (low, high) = prefix_range(from);
+        let new = prefix_range(to).0;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("INSERT OR IGNORE INTO folders VALUES (?)", [to.to_string_lossy()])?;
+        tx.execute("DELETE FROM folders WHERE path = ?", [from.to_string_lossy()])?;
+        tx.execute(
+            "UPDATE OR IGNORE tracks SET path = ? || substr(path, ?) WHERE device IS NULL AND path >= ? AND path < ?",
+            params![new, low.chars().count() as i64 + 1, low, high],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Brings one folder up to date. Only new and changed files are opened.
     pub fn scan(&self, folder: &Path) -> Result<ScanResult> {
         let mut out = ScanResult::default();

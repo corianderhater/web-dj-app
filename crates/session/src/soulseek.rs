@@ -631,8 +631,20 @@ fn while_connected(current: &dyn Fn() -> Option<Session>, client: &Arc<Client>) 
     lost
 }
 
+#[cfg(not(target_os = "ios"))]
 fn entry(username: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, username)
+}
+
+#[cfg(target_os = "ios")]
+fn entry(username: &str) -> keyring_core::Result<keyring_core::Entry> {
+    static STORE: std::sync::Once = std::sync::Once::new();
+    STORE.call_once(|| {
+        if let Ok(s) = apple_native_keyring_store::protected::Store::new() {
+            keyring_core::set_default_store(s);
+        }
+    });
+    keyring_core::Entry::new(SERVICE, username)
 }
 
 fn forget_password(username: &str) {

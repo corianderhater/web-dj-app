@@ -48,6 +48,24 @@ Then:
 For ASIO on Windows, install the ASIO SDK, set `CPAL_ASIO_DIR` and build with
 `npm run build -- --features asio`.
 
+## iPhone and iPad
+
+A first version for trying out, without the App Store. It needs no Mac:
+
+1. On GitHub, open *Actions*, choose *iOS app* and press *Run workflow*. When it is done,
+   download `offline-dj-ios` at the bottom of its page and unzip it.
+2. Connect the phone by USB and install the `.ipa` with [Sideloadly](https://sideloadly.io)
+   and an Apple ID. With a free Apple ID it has to be renewed every 7 days.
+3. On the phone, trust the Apple ID in *Settings > General > VPN & Device Management*, and
+   turn on *Settings > Privacy & Security > Developer Mode*.
+
+Music goes into *Offline DJ > Music* in the Files app; downloads from Soulseek are put there
+too. To take playlists to a USB stick, choose *Export playlists to a folder* and copy that
+folder from *Offline DJ > Exports* to a cloud drive. On a computer, copy what is in it to
+the top level of an empty stick. Tap a chosen track again for its menu.
+
+There is no layout for phones yet, and no headphone cue on a second device.
+
 ## Test
 
     cargo test --workspace

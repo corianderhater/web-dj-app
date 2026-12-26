@@ -35,8 +35,9 @@
     app.report = null
     sent = true
     app.exporting = { done: 0, total: 1, current: 'Starting' }
-    const ok = await app.call<null>('export', { root, playlists: inside(null).filter((id) => chosen.includes(id)), options: { flac_to_aiff: aiff } })
-    if (ok === undefined) [sent, app.exporting] = [false, null]
+    const to = root || (await app.call<string>('export_folder'))
+    const ok = to && await app.call<null>('export', { root: to, playlists: inside(null).filter((id) => chosen.includes(id)), options: { flac_to_aiff: aiff } })
+    if (!to || ok === undefined) [sent, app.exporting] = [false, null]
   }
 </script>
 
@@ -55,7 +56,7 @@
 {/snippet}
 
 <dialog bind:this={dialog} {onclose} oncancel={(e) => { if (p) e.preventDefault() }} aria-labelledby="export-title">
-  <h2 id="export-title">Export to {device?.name || root}</h2>
+  <h2 id="export-title">Export to {device?.name || root || 'a folder'}</h2>
   {#if p}
     <progress max={p.total || 1} value={p.done}></progress>
     <p class="current">{p.current}</p>
@@ -64,16 +65,17 @@
     {#if r.error}
       <p class="bad">The export did not finish: {r.error}</p>
     {:else if r.report}
-      <p>{r.report.playlists} {r.report.playlists === 1 ? 'playlist' : 'playlists'} with {r.report.tracks} tracks are on the stick. {r.report.copied} files copied, {r.report.already_there} were already there.</p>
+      <p>{r.report.playlists} {r.report.playlists === 1 ? 'playlist' : 'playlists'} with {r.report.tracks} tracks are {root ? 'on the stick' : 'in the folder'}. {r.report.copied} files copied, {r.report.already_there} were already there.</p>
       {#if r.report.problems.length}<h3 class="bad">Checks that failed</h3><ul>{#each r.report.problems as x, i (i)}<li>{x}</li>{/each}</ul>{/if}
       {#if r.report.notes.length}<h3>Good to know</h3><ul>{#each r.report.notes as x, i (i)}<li>{x}</li>{/each}</ul>{/if}
-      <p class="muted">Eject the stick before you unplug it.</p>
+      {#if root}<p class="muted">Eject the stick before you unplug it.</p>
+      {:else}<p class="muted">In the Files app, open Offline DJ, then Exports, and copy the newest folder to your cloud drive. On a computer, copy everything in it to the top level of an empty USB stick. A stick that already has a library would lose it.</p>{/if}
     {/if}
     <footer><button class="primary" onclick={() => dialog.close()}>Done</button></footer>
   {:else}
     {#if badFormat}<p class="bad">This stick is formatted as {badFormat}. CDJs need FAT32, and newer ones also read exFAT.</p>{/if}
     {#if lists.length}
-      <p class="muted">Choose playlists, or a folder with all that is in it. Folders are made on the stick too. Music and playlists that are already there stay.</p>
+      <p class="muted">Choose playlists, or a folder with all that is in it. {root ? 'Folders are made on the stick too. Music and playlists that are already there stay.' : 'Every export makes a new folder with a copy of the music.'}</p>
       <div class="lists">
         {@render branch(null, 0)}
       </div>

@@ -51,12 +51,12 @@
   onpointerdown={down} onpointermove={move} onpointerup={() => (local = null)} onpointercancel={() => (local = null)}
   ondblclick={() => set(reset ?? 0.5)} onwheel={wheel} onkeydown={key}
 >
+  <span>{label}</span>
   <div class="dial"><i></i><svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true">
     <path d={arc(-135, 135)} class="track" />
     {#if Math.abs(angle - (center ? 0 : -135)) > 1}<path d={arc(center ? 0 : -135, angle)} style:stroke={color} />{/if}
     <line x1="20" y1="16" x2="20" y2="9.5" transform="rotate({angle} 20 20)" />
   </svg></div>
-  <span>{label}</span>
 </div>
 
 <style>

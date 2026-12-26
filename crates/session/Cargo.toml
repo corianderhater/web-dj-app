@@ -19,8 +19,15 @@ serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 thread-priority = "3"
-keyring = "4"
 rust_xlsxwriter = "0.107.0"
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+keyring = "4"
+
+# keyring itself has no store for iOS.
+[target.'cfg(target_os = "ios")'.dependencies]
+keyring-core = "1"
+apple-native-keyring-store = { version = "1", features = ["protected"] }
 
 [dev-dependencies]
 tempfile.workspace = true

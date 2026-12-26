@@ -8,6 +8,7 @@
   import { preview } from './preview.svelte'
   import Soulseek from './Soulseek.svelte'
   import Splitter from './Splitter.svelte'
+  import { ios } from './device'
   import Strip from './Strip.svelte'
   import type { Item, Page, PlaylistFolder, PlaylistInfo, TagInfo, TrackRow, View } from './types'
 
@@ -238,7 +239,11 @@
       if (!c.delete(key(r))) c.set(key(r), r.id)
       chosen = c
       anchor = i
-    } else return pick(i)
+    } else {
+      // There is no right click, so a second tap opens the menu.
+      if (ios && chosen.size === 1 && chosen.has(key(r))) return openMenu(e, i, r)
+      return pick(i)
+    }
     index = i
     cursor = key(r)
     app.select(r.id)
@@ -605,6 +610,9 @@
         {#if naming?.what !== 'tag'}<p>Create one with +, then drop tracks on it.</p>{/if}
       {/each}
     {:else if section === 'sticks'}
+      {#if ios}
+        <button class="item" onclick={() => onexport('')}>Export playlists to a folder…</button>
+      {/if}
       {#each app.snap.devices as dev (dev.id + dev.root)}
         <h3>{dev.name || 'USB stick'} ({base(dev.root)})
           <button class="plain" onclick={() => onexport(dev.root)} title="Export playlists for CDJs">Export…</button></h3>
@@ -671,7 +679,7 @@
               <div class={['tr', { sel: chosen.has(key(r)), missing: r.missing }]} role="row" tabindex="-1" style:top="{i * ROW}px"
                 aria-selected={chosen.has(key(r))} aria-rowindex={i + 1} draggable="true"
                 ondragstart={(e) => dragstart(e, i, r)} ondragend={dragend}
-                onclick={(e) => click(e, i, r)} ondblclick={() => autoload(r)} oncontextmenu={(e) => openMenu(e, i, r)}>
+                onclick={(e) => click(e, i, r)} ondblclick={() => { if (!ios) autoload(r) }} oncontextmenu={(e) => openMenu(e, i, r)}>
                 {#if listening}
                   {const on = $derived(preview.playing(r.id))}
                   {const mine = $derived(app.snap.decks[0].track?.row.id === r.id)}
