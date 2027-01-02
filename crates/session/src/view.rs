@@ -3,7 +3,7 @@
 use crate::{DeckSlot, Mix, Settings, SoulseekView};
 use core_model::{Cue, Grid, GridSource};
 use engine::output::OutputStatus;
-use engine::{DECKS, DeckState, FxKind, SyncMode};
+use engine::{ClockState, DECKS, DeckState, FX_PARAMS, FX_UNITS, FxKind, Side, SyncMode};
 use library::TrackRow;
 use midi::PortInfo;
 use rekordbox::Device;
@@ -26,11 +26,42 @@ pub struct Controls {
     pub quantise: bool,
     pub pfl: bool,
     pub sync: SyncMode,
-    pub fx: FxKind,
-    pub fx_on: bool,
-    pub fx_length: Length,
-    pub fx_wet: f32,
-    pub fx_param: f32,
+    pub fx: [FxUnit; FX_UNITS],
+}
+
+/// One of the effects of a deck.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FxUnit {
+    pub kind: FxKind,
+    pub on: bool,
+    pub length: Length,
+    pub wet: f32,
+    pub params: [f32; FX_PARAMS],
+    /// Where a double-click puts the amount and the knobs.
+    pub defaults: (f32, [f32; FX_PARAMS]),
+    /// Knobs of the other kinds, which come back when the kind does.
+    #[serde(skip)]
+    kept: Vec<(FxKind, f32, [f32; FX_PARAMS])>,
+}
+
+impl FxUnit {
+    fn new(kind: FxKind) -> Self {
+        let (wet, params) = kind.defaults();
+        Self { kind, on: false, length: Length::Beats(1.0), wet, params, defaults: (wet, params), kept: vec![] }
+    }
+
+    pub(crate) fn choose(&mut self, kind: FxKind) {
+        self.kept.retain(|k| k.0 != self.kind);
+        self.kept.push((self.kind, self.wet, self.params));
+        self.kind = kind;
+        self.defaults = kind.defaults();
+        (self.wet, self.params) = self.kept.iter().find(|k| k.0 == kind).map_or(self.defaults, |k| (k.1, k.2));
+    }
+
+    /// Amount the engine gets.
+    pub(crate) fn heard(&self) -> f32 {
+        if self.on { self.wet } else { 0.0 }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -38,6 +69,14 @@ pub struct Controls {
 pub enum Length {
     Beats(f64),
     Bars(u32),
+}
+
+impl Controls {
+    /// Puts the pitch fader where this speed is.
+    pub(crate) fn show_rate(&mut self, rate: f64) {
+        self.rate = rate;
+        self.pitch = ((rate - 1.0) / self.pitch_range / 2.0 + 0.5) as f32;
+    }
 }
 
 impl Default for Controls {
@@ -56,26 +95,32 @@ impl Default for Controls {
             quantise: true,
             pfl: false,
             sync: SyncMode::Off,
-            fx: FxKind::Echo,
-            fx_on: false,
-            fx_length: Length::Beats(1.0),
-            fx_wet: 0.5,
-            fx_param: 0.5,
+            fx: [FxUnit::new(FxKind::Echo), FxUnit::new(FxKind::Reverb)],
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MixerView {
     pub crossfader: f32,
+    /// Side of the crossfader each deck is on.
+    #[serde(deserialize_with = "sides")]
+    pub sides: [Side; DECKS],
     pub master: f32,
     pub cue_mix: f32,
     pub cue_level: f32,
 }
 
+/// Older versions saved fewer decks.
+fn sides<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[Side; DECKS], D::Error> {
+    let saved = Vec::<Side>::deserialize(d)?;
+    Ok(std::array::from_fn(|i| saved.get(i).copied().unwrap_or(Side::usual(i))))
+}
+
 impl Default for MixerView {
     fn default() -> Self {
-        Self { crossfader: 0.5, master: 0.8, cue_mix: 0.0, cue_level: 0.8 }
+        Self { crossfader: 0.5, sides: std::array::from_fn(Side::usual), master: 0.8, cue_mix: 0.0, cue_level: 0.8 }
     }
 }
 
@@ -165,6 +210,9 @@ pub struct Snapshot {
 pub struct Frame {
     pub decks: [DeckState; DECKS],
     pub leader: Option<usize>,
+    /// Chosen as leader, but not playing yet.
+    pub next_leader: Option<usize>,
+    pub clock: ClockState,
     pub master: [f32; 2],
     pub load: f32,
     /// How far the speakers are behind the positions above.
@@ -185,6 +233,8 @@ pub enum Event {
     Output { output: OutputView },
     Settings { settings: Box<Settings> },
     Recording { recording: Option<RecordingView> },
+    /// These files are complete.
+    Recorded { files: Vec<PathBuf> },
     /// A recording was stopped; this is what was played in it.
     Mix { mix: Mix },
     Midi { ports: Vec<PortInfo> },

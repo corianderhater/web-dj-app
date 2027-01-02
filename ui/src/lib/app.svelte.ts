@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import type { DeckState, Event, Frame, GridEdit, Hit, Report, Snapshot } from './types'
+import { DECKS, layout } from './layout.svelte'
+import type { DeckId, DeckState, Event, Frame, GridEdit, Hit, PerDeck, Report, Snapshot } from './types'
 
 const idle: DeckState = {
   position: 0, rate: 0, pulse: 0, cue: 0, playing: false, loop_start: 0, loop_end: 0, loop_active: false,
@@ -12,8 +13,8 @@ export interface Toast { id: number; text: string; error: boolean }
 class App {
   ready = $state(false)
   snap = $state.raw({} as Snapshot)
-  frame = $state.raw<Frame>({ decks: [idle, idle], leader: null, master: [0, 0], load: 0, latency_ms: 0, recorded: null })
-  waves = $state.raw<[Uint8Array, Uint8Array]>([new Uint8Array(), new Uint8Array()])
+  frame = $state.raw<Frame>({ decks: DECKS.map(() => idle) as PerDeck<DeckState>, leader: null, next_leader: null, clock: { bpm: 0, beat: 0, beats: 4, leads: false }, master: [0, 0], load: 0, latency_ms: 0, recorded: null })
+  waves = $state.raw<Uint8Array[]>(DECKS.map(() => new Uint8Array()))
   /** Rises when track lists have to be read again. */
   library = $state(0)
   selected = $state<number | null>(null)
@@ -29,7 +30,9 @@ class App {
   onBrowse: (steps: number) => void = () => {}
   onFrame: (f: Frame) => void = () => {}
   #toast = 0
-  #waveKey = ['', '']
+  /** Whether the last frame has been on screen. */
+  #painted = true
+  #waveKey = DECKS.map(() => '')
 
   async start() {
     const channel = new Channel<Event>()
@@ -37,21 +40,28 @@ class App {
     channel.onmessage = (e) => { if (this.ready) this.#event(e) }
     this.snap = await invoke<Snapshot>('connect', { channel })
     this.ready = true
-    void this.#wave(0)
-    void this.#wave(1)
+    for (const d of DECKS) void this.#wave(d)
   }
 
   #event(e: Event) {
     switch (e.type) {
       case 'frame':
+        // Two frames can come between two paints. The peaks of the first must still be seen.
+        if (!this.#painted) {
+          e.decks.forEach((d, i) => (d.level = Math.max(d.level, this.frame.decks[i as DeckId].level)))
+          e.master = [Math.max(e.master[0], this.frame.master[0]), Math.max(e.master[1], this.frame.master[1])]
+        } else {
+          this.#painted = false
+          requestAnimationFrame(() => (this.#painted = true))
+        }
         this.frame = e
         this.onFrame(e)
         break
       case 'deck': {
-        const decks: Snapshot['decks'] = [...this.snap.decks]
-        decks[e.deck as 0 | 1] = e.view
+        const decks = [...this.snap.decks] as Snapshot['decks']
+        decks[e.deck as DeckId] = e.view
         this.#set({ decks })
-        void this.#wave(e.deck as 0 | 1)
+        void this.#wave(e.deck as DeckId)
         break
       }
       case 'mixer': this.#set({ mixer: e.mixer }); break
@@ -80,14 +90,14 @@ class App {
     this.snap = { ...this.snap, ...part }
   }
 
-  async #wave(d: 0 | 1) {
+  async #wave(d: DeckId) {
     const v = this.snap.decks[d]
     const key = `${v.track?.row.id}/${v.serial}/${v.track?.columns ?? 0}`
     if (key === this.#waveKey[d] || v.loading) return
     this.#waveKey[d] = key
     const bytes = v.track ? new Uint8Array(await invoke<ArrayBuffer>('waveform', { deck: d })) : new Uint8Array()
     if (this.#waveKey[d] !== key) return
-    const waves: [Uint8Array, Uint8Array] = [...this.waves]
+    const waves = [...this.waves]
     waves[d] = bytes
     this.waves = waves
   }
@@ -118,7 +128,11 @@ class App {
   set(action: string, value: number) { void invoke('act', { action, value }) }
 
   grid(deck: number, edit: GridEdit) { return this.call('edit_grid', { deck, edit }) }
-  load(deck: number, id: number) { void invoke('load', { deck, id }) }
+  /** The deck comes to the front, so that the track can be seen. */
+  load(deck: DeckId, id: number) {
+    layout.show(deck)
+    void invoke('load', { deck, id })
+  }
   saveSettings(part: Partial<Snapshot['settings']>) {
     return this.call('set_settings', { settings: { ...this.snap.settings, ...part } })
   }

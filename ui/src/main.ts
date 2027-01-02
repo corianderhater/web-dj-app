@@ -4,7 +4,7 @@ import './themes.css'
 import './wood.css'
 import './water.css'
 import App from './App.svelte'
-import { ios } from './lib/device'
+import { ios, web } from './lib/device'
 
 if (ios) {
   document.documentElement.classList.add('ios')
@@ -12,4 +12,5 @@ if (ios) {
   document.querySelector<HTMLMetaElement>('meta[name=viewport]')!.content = 'width=1180'
 }
 
-mount(App, { target: document.getElementById('app')! })
+const Root = web ? (await import('./web/Web.svelte')).default : App
+mount(Root, { target: document.getElementById('app')! })

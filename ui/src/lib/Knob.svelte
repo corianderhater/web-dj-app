@@ -2,8 +2,8 @@
   import type { Snippet } from 'svelte'
   import { app } from './app.svelte'
 
-  interface Props { label: string; action: string; value: number; center?: boolean; size?: number; color?: string; white?: boolean; /** A square cap, for a knob that is not one of the row it stands in. */ square?: boolean; reset?: number; /** Shown instead of the label. */ icon?: Snippet }
-  let { label, action, value, center = false, size = 38, color = 'var(--text)', white = false, square = false, reset, icon }: Props = $props()
+  interface Props { label: string; action: string; value: number; center?: boolean; size?: number; color?: string; white?: boolean; /** A square cap, for a knob that is not one of the row it stands in. */ square?: boolean; /** The label stands beside the knob, for a low bar. */ beside?: boolean; reset?: number; /** Shown instead of the label. */ icon?: Snippet }
+  let { label, action, value, center = false, size = 38, color = 'var(--text)', white = false, square = false, beside = false, reset, icon }: Props = $props()
 
   // While dragging, the knob follows the hand and not the echo from the engine.
   let local = $state<number | null>(null)
@@ -47,7 +47,7 @@
 </script>
 
 <div
-  class={['knob', { white, square }]} role="slider" tabindex="0" aria-label={label} aria-valuemin="0" aria-valuemax="100"
+  class={['knob', { white, square, beside }]} role="slider" tabindex="0" aria-label={label} aria-valuemin="0" aria-valuemax="100"
   aria-valuenow={Math.round(v * 100)} data-action={action} title="{label} (double-click to reset)"
   onpointerdown={down} onpointermove={move} onpointerup={() => (local = null)} onpointercancel={() => (local = null)}
   ondblclick={() => set(reset ?? 0.5)} onwheel={wheel} onkeydown={key}
@@ -62,6 +62,7 @@
 
 <style>
   .knob { display: grid; justify-items: center; gap: 1px; cursor: ns-resize; touch-action: none; user-select: none; border-radius: 6px; }
+  .beside { grid-auto-flow: column; align-items: center; gap: 5px; white-space: nowrap; }
   span { font-size: 10.5px; color: var(--muted); }
   path { fill: none; stroke-width: 3; stroke-linecap: round; }
   .track { stroke: var(--line); }

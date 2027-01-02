@@ -70,7 +70,9 @@ impl Session {
 
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         let busy: Arc<Mutex<HashSet<i64>>> = Default::default();
-        for i in 0..(cores / 3).clamp(1, 6) {
+        // A page has less memory, and its threads cannot give way to the music.
+        let most = if cfg!(target_os = "wasi") { 1 } else { 6 };
+        for i in 0..(cores / 3).clamp(1, most) {
             let (w, busy) = (weak(), busy.clone());
             spawn("analysis", Box::new(move || {
                 low_priority();
@@ -139,17 +141,18 @@ impl Session {
         let mut guard = self.state();
         let st = &mut *guard;
         for (i, d) in st.decks.iter_mut().enumerate() {
-            if let (Length::Bars(bars), Some(t)) = (d.controls.fx_length, &d.track)
-                && let grid = &t.analysis.grid
-                && !grid.is_empty()
-            {
-                let beats = grid.sections[grid.section_at(decks[i].position)].meter.beats as f64 * bars as f64;
-                if beats != d.fx_sent {
-                    d.fx_sent = beats;
-                    self.send(Command::FxBeats(i, beats));
+            let Some(grid) = d.track.as_ref().map(|t| &t.analysis.grid).filter(|g| !g.is_empty()) else { continue };
+            let bar = grid.sections[grid.section_at(decks[i].position)].meter.beats as f64;
+            for (u, (fx, sent)) in d.controls.fx.iter().zip(&mut d.fx_sent).enumerate() {
+                if let Length::Bars(bars) = fx.length
+                    && bar * bars as f64 != *sent
+                {
+                    *sent = bar * bars as f64;
+                    self.send(Command::FxBeats(i, u, *sent));
                 }
             }
         }
+        let moved = st.lead(sh.leader(), |d| sh.tempo(d));
         let mut recorded = None;
         let mut view = None;
         let mut notice = None;
@@ -169,6 +172,9 @@ impl Session {
             }
         }
         drop(guard);
+        if let Some(d) = moved {
+            self.emit_deck(d);
+        }
         // A MIDI callback locks its mapping first and the state second, so the state
         // must be free here.
         if n.is_multiple_of(4) {
@@ -177,6 +183,8 @@ impl Session {
         self.emit(Event::Frame(Frame {
             decks,
             leader: sh.leader(),
+            next_leader: sh.next_leader(),
+            clock: sh.clock(),
             master: sh.master_peaks(),
             load: sh.load(),
             latency_ms: sh.latency_ms(),
@@ -345,6 +353,10 @@ impl Session {
     }
 }
 
+#[cfg(target_os = "wasi")]
+fn low_priority() {}
+
+#[cfg(not(target_os = "wasi"))]
 fn low_priority() {
     use thread_priority::{ThreadPriority, set_current_thread_priority};
     let _ = set_current_thread_priority(ThreadPriority::Min);

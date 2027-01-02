@@ -18,11 +18,15 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
-thread-priority = "3"
 rust_xlsxwriter = "0.107.0"
 
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+[target.'cfg(not(target_os = "wasi"))'.dependencies]
+thread-priority = "3"
+
+# Neither can start other programs or has a password store that keyring knows.
+[target.'cfg(not(any(target_os = "ios", target_os = "wasi")))'.dependencies]
 keyring = "4"
+ffmpeg-sidecar = "2.7"
 
 # keyring itself has no store for iOS.
 [target.'cfg(target_os = "ios")'.dependencies]

@@ -1,10 +1,11 @@
 <script lang="ts">
   import { act } from './act'
   import { app } from './app.svelte'
+  import type { DeckId } from './types'
   import PlayIcon from './PlayIcon.svelte'
 
   /** The round cue and play buttons of a deck. */
-  let { d }: { d: 0 | 1 } = $props()
+  let { d }: { d: DeckId } = $props()
   const id = $derived(`deck${d + 1}`)
   const empty = $derived(!app.snap.decks[d].track)
   const playing = $derived(app.frame.decks[d].playing)

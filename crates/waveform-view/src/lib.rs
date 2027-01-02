@@ -1,5 +1,5 @@
-//! Draws both decks' scrolling waveforms with meter-aware beatgrids, and between them a
-//! ruler that marks the next downbeats the two tracks share.
+//! Draws the decks' scrolling waveforms with meter-aware beatgrids, and between them a
+//! ruler that marks the next downbeats the tracks share.
 //!
 //! [`scene`] decides what goes where and runs anywhere; `gpu` puts it on a canvas with
 //! WebGPU, or WebGL 2 where that is missing.

@@ -1,0 +1,12 @@
+[package]
+name = "web-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the browser version asks of the page it runs in"
+
+# On other systems this crate is empty.
+[target.'cfg(target_os = "wasi")'.dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

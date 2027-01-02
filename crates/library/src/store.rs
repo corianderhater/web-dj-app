@@ -50,6 +50,13 @@ pub fn migrate(db: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS playlist_places (
             playlist_id INTEGER PRIMARY KEY REFERENCES playlists(id) ON DELETE CASCADE,
             folder_id INTEGER NOT NULL REFERENCES playlist_folders(id) ON DELETE CASCADE);
+         -- The user's order of lists that are not playlists.
+         CREATE TABLE IF NOT EXISTS list_order (
+            list TEXT NOT NULL,
+            track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            PRIMARY KEY (list, track_id)) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS list_order_track ON list_order(track_id);
          CREATE INDEX IF NOT EXISTS track_tags_tag ON track_tags(tag_id);
          CREATE INDEX IF NOT EXISTS tracks_hash ON tracks(hash);",
     )?;

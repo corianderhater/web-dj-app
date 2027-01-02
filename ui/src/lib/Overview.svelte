@@ -1,14 +1,15 @@
 <script lang="ts">
   import { app } from './app.svelte'
+  import type { DeckId } from './types'
   import { clock } from './format'
   import { theme } from './theme.svelte'
 
-  let { d }: { d: 0 | 1 } = $props()
+  let { d }: { d: DeckId } = $props()
   let canvas: HTMLCanvasElement
   let width = $state(0)
 
   const track = $derived(app.snap.decks[d].track)
-  const wave = $derived(app.waves[d])
+  const wave = $derived(app.waves[d]!)
   const st = $derived(app.frame.decks[d])
   const length = $derived(track?.duration || 1)
   const pct = (t: number) => `${Math.min(100, Math.max(0, (t / length) * 100))}%`
@@ -28,7 +29,7 @@
       const b = Math.max(a + 1, Math.floor(((x + 1) * n) / w))
       const m = [0, 0, 0]
       for (let i = a; i < b && i < n; i++) for (let k = 0; k < 3; k++) m[k] = Math.max(m[k]!, wave[i * 3 + k]!)
-      ;[d === 0 ? colors.low1 : colors.low2, colors.mid, colors.high].forEach((c, k) => {
+      ;[colors.low[d]!, colors.mid, colors.high].forEach((c, k) => {
         const y = (m[k]! / 255) * h
         g.fillStyle = c
         g.fillRect(x, (h - y) / 2, 1, y)

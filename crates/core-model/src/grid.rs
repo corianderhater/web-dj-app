@@ -216,6 +216,18 @@ impl Grid {
         }
     }
 
+    /// Gives the first section this tempo and changes the others in proportion. A track
+    /// without a grid gets one from its start.
+    pub fn set_tempo(&mut self, bpm: f64) {
+        match self.sections.first().map(|s| s.bpm) {
+            Some(old) => {
+                self.scale_tempo(bpm / old);
+                self.sections[0].bpm = bpm;
+            }
+            None => *self = Self::constant(0.0, bpm, Meter::default()),
+        }
+    }
+
     /// Splits at the pulse nearest `time` and returns the new section's index.
     fn split_at(&mut self, time: f64) -> usize {
         let c = self.compile();
@@ -593,5 +605,17 @@ mod tests {
         assert_eq!(c.sections.len(), 1);
         assert!(c.pulse_at(100.0).is_finite());
         assert!(Grid::default().compile().is_empty());
+    }
+
+    #[test]
+    fn typed_tempo_keeps_the_proportions() {
+        let mut g = Grid::constant(1.0, 100.0, Meter::new(3, 4));
+        g.sections.push(GridSection { start: 10.0, bpm: 110.0, meter: Meter::new(3, 4), phase: 0 });
+        g.set_tempo(200.0);
+        assert_eq!((g.sections[0].start, g.sections[0].bpm), (1.0, 200.0));
+        assert!((g.sections[1].bpm - 220.0).abs() < 1e-9);
+        let mut none = Grid::default();
+        none.set_tempo(128.0);
+        assert_eq!(none, Grid::constant(0.0, 128.0, Meter::default()));
     }
 }

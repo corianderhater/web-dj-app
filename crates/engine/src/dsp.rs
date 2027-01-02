@@ -14,7 +14,9 @@ impl Smooth {
     }
     #[inline(always)]
     pub fn next(&mut self) -> f32 {
-        self.value += (self.target - self.value) * self.k;
+        let left = self.target - self.value;
+        // Arrives, instead of coming ever closer in steps too small for fast arithmetic.
+        self.value = if left.abs() < 1e-9 { self.target } else { self.value + left * self.k };
         self.value
     }
 }
@@ -57,7 +59,8 @@ impl Biquad {
         let mut y = [0.0; 2];
         for i in 0..2 {
             y[i] = c.b0 * x[i] + self.z[0][i];
-            self.z[0][i] = c.b1 * x[i] - c.a1 * y[i] + self.z[1][i];
+            // The tiny offset keeps fading tails out of the range where arithmetic is slow.
+            self.z[0][i] = c.b1 * x[i] - c.a1 * y[i] + self.z[1][i] + 1e-20;
             self.z[1][i] = c.b2 * x[i] - c.a2 * y[i];
         }
         y
@@ -127,9 +130,9 @@ impl KnobFilter {
         Self { sr, knob: Smooth::new(0.0, sr), low: Biquad::default(), high: Biquad::default(), at: f32::NAN }
     }
 
-    /// Call once per block; `offset` moves the knob for the filter effect.
-    pub fn update(&mut self, offset: f32) {
-        let k = (self.knob.value + offset).clamp(-1.0, 1.0);
+    /// Call once per block.
+    pub fn update(&mut self) {
+        let k = self.knob.value.clamp(-1.0, 1.0);
         if (k - self.at).abs() < 1e-4 {
             return;
         }
@@ -180,4 +183,79 @@ pub fn cubic(a: [f32; 2], b: [f32; 2], c: [f32; 2], d: [f32; 2], t: f32) -> [f32
         let (a, b, c, d) = (a[i], b[i], c[i], d[i]);
         b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
     })
+}
+
+/// While this lives, numbers too small to hear count as zero on this thread. Otherwise the
+/// tails of filters in a silent deck take many times the processor time of a playing one.
+/// WebAssembly has no such switch, so filters also keep themselves away from such numbers.
+pub struct NoDenormals(u64);
+
+impl NoDenormals {
+    pub fn new() -> Self {
+        let old = float_mode();
+        // Flush to zero, and on x86 also read as zero.
+        set_float_mode(old | if cfg!(target_arch = "aarch64") { 1 << 24 } else { 0x8040 });
+        Self(old)
+    }
+}
+
+impl Drop for NoDenormals {
+    fn drop(&mut self) {
+        set_float_mode(self.0);
+    }
+}
+
+fn float_mode() -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let mut v = 0u32;
+        // SAFETY: stores the control register of this thread into `v`.
+        unsafe { std::arch::asm!("stmxcsr [{}]", in(reg) &mut v, options(nostack, preserves_flags)) };
+        v as u64
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        let v: u64;
+        // SAFETY: only reads the control register of this thread.
+        unsafe { std::arch::asm!("mrs {}, fpcr", out(reg) v, options(nomem, nostack, preserves_flags)) };
+        v
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    0
+}
+
+fn set_float_mode(v: u64) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        let v = v as u32;
+        // SAFETY: `v` is what was read before, plus the two documented flush bits.
+        unsafe { std::arch::asm!("ldmxcsr [{}]", in(reg) &v, options(nostack, readonly, preserves_flags)) };
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `v` is what was read before, plus the documented flush bit.
+    unsafe {
+        std::arch::asm!("msr fpcr, {}", in(reg) v, options(nomem, nostack, preserves_flags))
+    };
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let _ = v;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WebAssembly cannot flush such numbers, so none may come up. This test does not either.
+    #[test]
+    fn fading_tails_stay_fast() {
+        let (mut eq, mut filter, mut fade) = (Eq::new(48000.0), KnobFilter::new(48000.0), Smooth::new(1.0, 48000.0));
+        fade.target = 0.0;
+        for i in 0..48000 * 5 {
+            let x = if i < 100 { [0.5, -0.5] } else { [0.0; 2] };
+            let y = filter.run(eq.run(x));
+            for v in [y[0], y[1], fade.next()] {
+                assert!(!v.is_subnormal(), "{v:e} after {i} frames");
+            }
+        }
+        assert_eq!(fade.value, 0.0);
+    }
 }

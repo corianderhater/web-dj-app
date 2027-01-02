@@ -3,9 +3,10 @@
 //! notes for it.
 
 use crate::work::alive;
-use crate::{Event, Inner, Session, lock};
+use crate::{AudioFormat, Event, Ffmpeg, Inner, Session, lock};
+pub use ::soulseek::Hit;
 use ::soulseek::{Account, Client, Lost, Refused, Status, Stop};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -17,6 +18,9 @@ use std::time::{Duration, Instant};
 const TICK: Duration = Duration::from_millis(100);
 const SEARCH: Duration = Duration::from_secs(15);
 const SHOWN: usize = 300;
+/// How long another user has to say what is in a folder.
+const FOLDER: Duration = Duration::from_secs(30);
+#[cfg(not(target_os = "wasi"))]
 /// Name of the app in the system's password store.
 const SERVICE: &str = "org.offlinedj.desktop.soulseek";
 
@@ -30,6 +34,10 @@ pub struct SoulseekSettings {
     pub folder: Option<PathBuf>,
     /// Put each day's downloads in a folder of their own in there.
     pub by_day: bool,
+    /// What the names of those folders start with, before the date.
+    pub day_prefix: String,
+    /// Convert lossless downloads to this. Only the converted file is kept.
+    pub convert: Option<AudioFormat>,
     /// Folders that other users can download from.
     pub share: Vec<PathBuf>,
     pub port: u16,
@@ -44,6 +52,8 @@ impl Default for SoulseekSettings {
             saved: false,
             folder: None,
             by_day: true,
+            day_prefix: "dig session".into(),
+            convert: None,
             share: vec![],
             port: 2234,
             at_start: false,
@@ -71,6 +81,7 @@ pub enum JobState {
     /// In the other user's queue.
     Queued,
     Loading,
+    Converting,
     Saving,
     Done,
     Failed,
@@ -90,6 +101,8 @@ pub struct DownloadView {
     pub place: Option<u32>,
     pub state: JobState,
     pub error: Option<String>,
+    /// Why a finished download was not converted.
+    pub note: Option<String>,
     /// The track in the library, once it is there.
     pub track: Option<i64>,
 }
@@ -99,6 +112,7 @@ pub struct SoulseekView {
     pub state: LinkState,
     pub error: Option<String>,
     pub downloads: Vec<DownloadView>,
+    pub ffmpeg: Ffmpeg,
 }
 
 struct Job {
@@ -108,6 +122,7 @@ struct Job {
     dir: PathBuf,
     /// Folder of the day it was asked for. A long queue or a night does not split a session.
     session: String,
+    convert: Option<AudioFormat>,
 }
 
 #[derive(Default)]
@@ -128,9 +143,14 @@ pub(crate) struct Online {
     /// A search that has not been sent yet.
     query: Mutex<Option<String>>,
     serial: AtomicU64,
+    /// Rises with every folder asked for, which ends the wait for the one before.
+    folder: AtomicU64,
     shown: Mutex<SoulseekView>,
     /// Finished files are put away one by one, so that each finds a free name.
     putting: Mutex<()>,
+    ffmpeg: Mutex<Ffmpeg>,
+    /// Files are converted one by one, to leave the computer to the decks.
+    converting: Mutex<()>,
 }
 
 struct Search {
@@ -153,6 +173,7 @@ impl Session {
     pub(crate) fn start_soulseek(&self) {
         // Whatever was not finished when the app closed.
         let _ = std::fs::remove_dir_all(self.staging());
+        self.look_for_ffmpeg();
         let s = self.state().settings.soulseek.clone();
         if s.at_start && s.saved {
             self.connect(&s.username, None, true, true);
@@ -167,8 +188,9 @@ impl Session {
 
     pub(crate) fn soulseek_view(&self) -> SoulseekView {
         let downloads = lock(&self.0.online.jobs).iter().map(|j| j.view.clone()).collect();
+        let ffmpeg = *lock(&self.0.online.ffmpeg);
         let link = lock(&self.0.online.link);
-        SoulseekView { state: link.state, error: link.error.clone(), downloads }
+        SoulseekView { state: link.state, error: link.error.clone(), downloads, ffmpeg }
     }
 
     /// Tells the UI, if there is anything new.
@@ -268,9 +290,31 @@ impl Session {
         lock(&self.0.online.link).client.clone().context("Connect to Soulseek first.")
     }
 
+    /// What is in the folder of a file from the search results. Waits for the other user.
+    pub fn soulseek_folder(&self, user: &str, path: &str) -> Result<Vec<Hit>> {
+        let client = self.online_now()?;
+        let asked = &self.0.online.folder;
+        let mine = asked.fetch_add(1, Relaxed) + 1;
+        client.ask_folder(user, path).context("The folder could not be asked for")?;
+        let since = Instant::now();
+        while since.elapsed() < FOLDER {
+            // An answer is given out only once, so it must go to the newest question.
+            ensure!(asked.load(Relaxed) == mine, "Another folder was opened.");
+            if let Some(files) = client.folder(user, path) {
+                return Ok(files);
+            }
+            let same = self.online_now().is_ok_and(|c| Arc::ptr_eq(&c, &client));
+            ensure!(same, "The connection to Soulseek was lost.");
+            std::thread::sleep(TICK);
+        }
+        bail!("{user} did not say what is in this folder. They may be offline.")
+    }
+
     /// Adds a file from the search results to the downloads.
     pub fn soulseek_download(&self, user: &str, path: &str, size: u64) -> Result<()> {
         let name = ::soulseek::safe_name(path).context("This file has a name that cannot be saved on this computer.")?;
+        let settings = self.state().settings.soulseek.clone();
+        let session = day_folder(&settings.day_prefix, &chrono::Local::now().format("%Y %m %d").to_string());
         let o = &self.0.online;
         {
             let mut jobs = lock(&o.jobs);
@@ -288,10 +332,10 @@ impl Session {
                 place: None,
                 state: JobState::Waiting,
                 error: None,
+                note: None,
                 track: None,
             };
-            let session = chrono::Local::now().format("dig session %Y %m %d").to_string();
-            jobs.push(Job { view, status: None, dir: PathBuf::new(), session });
+            jobs.push(Job { view, status: None, dir: PathBuf::new(), session, convert: settings.convert });
         }
         self.show_soulseek();
         Ok(())
@@ -309,7 +353,7 @@ impl Session {
     pub fn soulseek_remove(&self, id: u64) {
         let client = self.online_now().ok();
         lock(&self.0.online.jobs).retain(|j| {
-            if j.view.id != id || j.view.state == JobState::Saving {
+            if j.view.id != id || matches!(j.view.state, JobState::Converting | JobState::Saving) {
                 return true;
             }
             j.abandon(client.as_deref());
@@ -432,18 +476,38 @@ impl Session {
             }
             if j.follow() {
                 let (s, id, file, size) = (self.clone(), j.view.id, j.dir.join(&j.view.name), j.view.size);
-                let session = j.session.clone();
-                std::thread::spawn(move || s.finish_download(id, &file, size, &session));
+                let (session, convert) = (j.session.clone(), j.convert);
+                std::thread::spawn(move || s.finish_download(id, &file, size, &session, convert));
             }
         }
     }
 
-    fn finish_download(&self, id: u64, file: &Path, size: u64, session: &str) {
-        let r = self.take_in(file, size, session);
+    fn finish_download(&self, id: u64, file: &Path, size: u64, session: &str, convert: Option<AudioFormat>) {
+        let mut note = None;
+        let r = whole(file, size).and_then(|()| {
+            let made = convert.filter(|f| f.wanted(file)).map(|f| {
+                self.set_job(id, JobState::Converting);
+                let made = self.convert(file, f);
+                self.set_job(id, JobState::Saving);
+                made
+            });
+            let file = match made {
+                Some(Ok(new)) => new,
+                // Better in the wrong format than not at all.
+                Some(Err(e)) => {
+                    note = Some(format!("Not converted: {e:#}"));
+                    file.into()
+                }
+                None => file.into(),
+            };
+            Ok((self.take_in(&file, session)?, file))
+        });
         if let Some(j) = lock(&self.0.online.jobs).iter_mut().find(|j| j.view.id == id) {
             match r {
-                Ok(track) => {
+                Ok((track, file)) => {
                     j.view.state = JobState::Done;
+                    j.view.note = note;
+                    j.view.name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
                     j.view.track = Some(track);
                     let _ = std::fs::remove_dir_all(&j.dir);
                 }
@@ -453,12 +517,89 @@ impl Session {
         self.show_soulseek();
     }
 
-    /// Checks a finished file, moves it to the download folder and adds it to the
-    /// library. Never replaces a file that is there already.
-    fn take_in(&self, file: &Path, size: u64, session: &str) -> Result<i64> {
-        let got = file.metadata().context("The file did not arrive")?.len();
-        ensure!(got == size, "Only {got} of {size} bytes arrived");
-        ensure!(decode::read_meta(file).0.duration > 0.0, "The file is damaged or not music");
+    fn set_job(&self, id: u64, state: JobState) {
+        if let Some(j) = lock(&self.0.online.jobs).iter_mut().find(|j| j.view.id == id) {
+            j.view.state = state;
+        }
+        self.show_soulseek();
+    }
+
+    // FFmpeg -----------------------------------------------------------------
+
+    #[cfg(not(any(target_os = "ios", target_os = "wasi")))]
+    fn ffmpeg_dir(&self) -> PathBuf {
+        self.0.paths.data.join("ffmpeg")
+    }
+
+    fn set_ffmpeg(&self, to: Ffmpeg) {
+        *lock(&self.0.online.ffmpeg) = to;
+        self.show_soulseek();
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "wasi")))]
+    fn look_for_ffmpeg(&self) {
+        let (w, dir) = (Arc::downgrade(&self.0), self.ffmpeg_dir());
+        std::thread::spawn(move || {
+            let found = crate::convert::find(&dir).is_some();
+            let Some(s) = alive(&w) else { return };
+            // A download may have started in the meantime.
+            if *lock(&s.0.online.ffmpeg) == Ffmpeg::Unknown {
+                s.set_ffmpeg(if found { Ffmpeg::Ready } else { Ffmpeg::Missing });
+            }
+        });
+    }
+
+    /// Downloads FFmpeg, which converts downloads. Returns when it is there.
+    #[cfg(not(any(target_os = "ios", target_os = "wasi")))]
+    pub fn get_ffmpeg(&self) -> Result<()> {
+        {
+            let mut now = lock(&self.0.online.ffmpeg);
+            if matches!(*now, Ffmpeg::Loading(_) | Ffmpeg::Ready) {
+                return Ok(());
+            }
+            *now = Ffmpeg::Loading(0);
+        }
+        self.show_soulseek();
+        let done = crate::convert::install(&self.ffmpeg_dir(), |percent| {
+            if *lock(&self.0.online.ffmpeg) != Ffmpeg::Loading(percent) {
+                self.set_ffmpeg(Ffmpeg::Loading(percent));
+            }
+        });
+        self.set_ffmpeg(if done.is_ok() { Ffmpeg::Ready } else { Ffmpeg::Missing });
+        done.context("FFmpeg could not be downloaded")
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "wasi")))]
+    fn convert(&self, file: &Path, to: AudioFormat) -> Result<PathBuf> {
+        let _one = lock(&self.0.online.converting);
+        while matches!(*lock(&self.0.online.ffmpeg), Ffmpeg::Unknown | Ffmpeg::Loading(_)) {
+            ensure!(!self.0.closing.load(Relaxed), "The app was closed");
+            std::thread::sleep(TICK);
+        }
+        let program = crate::convert::find(&self.ffmpeg_dir()).context("FFmpeg is missing")?;
+        crate::convert::convert(&program, file, to)
+    }
+
+    // An iOS app or a web page cannot start other programs.
+    #[cfg(any(target_os = "ios", target_os = "wasi"))]
+    fn look_for_ffmpeg(&self) {
+        self.set_ffmpeg(Ffmpeg::Missing);
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "wasi"))]
+    pub fn get_ffmpeg(&self) -> Result<()> {
+        bail!("Converting does not work on this device.")
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "wasi"))]
+    fn convert(&self, _: &Path, _: AudioFormat) -> Result<PathBuf> {
+        let _one = lock(&self.0.online.converting);
+        bail!("this does not work on this device")
+    }
+
+    /// Moves a finished file to the download folder and adds it to the library. Never
+    /// replaces a file that is there already.
+    fn take_in(&self, file: &Path, session: &str) -> Result<i64> {
         let _one = lock(&self.0.online.putting);
         let settings = self.state().settings.soulseek.clone();
         let folder = settings.folder.unwrap_or_else(|| self.0.paths.music.join("Soulseek"));
@@ -631,9 +772,28 @@ fn while_connected(current: &dyn Fn() -> Option<Session>, client: &Arc<Client>) 
     lost
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "wasi")))]
 fn entry(username: &str) -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, username)
+}
+
+/// A web page has no password store, and cannot reach the network behind it either.
+#[cfg(target_os = "wasi")]
+fn entry(_: &str) -> Result<NoStore> {
+    bail!("a web page cannot keep passwords")
+}
+
+#[cfg(target_os = "wasi")]
+struct NoStore;
+
+#[cfg(target_os = "wasi")]
+impl NoStore {
+    fn set_password(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
+    fn get_password(&self) -> Result<String> {
+        Ok(String::new())
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -647,8 +807,29 @@ fn entry(username: &str) -> keyring_core::Result<keyring_core::Entry> {
     keyring_core::Entry::new(SERVICE, username)
 }
 
+#[cfg(not(target_os = "wasi"))]
 fn forget_password(username: &str) {
     let _ = entry(username).and_then(|e| e.delete_credential());
+}
+
+#[cfg(target_os = "wasi")]
+fn forget_password(_: &str) {}
+
+/// `dig session 2026 12 25`, or only the date without a prefix. The user types the prefix,
+/// so what cannot be in the name of one folder is left out.
+fn day_folder(prefix: &str, date: &str) -> String {
+    let ok = |c: &char| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c);
+    let clean: String = prefix.chars().filter(ok).collect();
+    let short: String = clean.trim_start_matches(['.', ' ']).chars().take(60).collect();
+    format!("{} {date}", short.trim_end()).trim_start().into()
+}
+
+/// Checks that a file arrived in one piece.
+fn whole(file: &Path, size: u64) -> Result<()> {
+    let got = file.metadata().context("The file did not arrive")?.len();
+    ensure!(got == size, "Only {got} of {size} bytes arrived");
+    ensure!(decode::read_meta(file).0.duration > 0.0, "The file is damaged or not music");
+    Ok(())
 }
 
 /// `Song.flac`, or `Song (2).flac` if that is taken.
@@ -679,6 +860,15 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_folder_of_a_day() {
+        let name = |prefix| day_folder(prefix, "2026 12 25");
+        assert_eq!(name("dig session"), "dig session 2026 12 25");
+        assert_eq!(name("  "), "2026 12 25");
+        assert_eq!(name(r"..\..\a/b: c "), "ab c 2026 12 25");
+        assert_eq!(name("C:/"), "C 2026 12 25");
+    }
 
     #[test]
     fn never_the_name_of_another_file() {

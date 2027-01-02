@@ -2,6 +2,8 @@
 //! [`Session`]; it is the only thing that sends commands to the audio engine.
 
 mod actions;
+mod convert;
+mod edits;
 mod grid;
 mod loading;
 mod mix;
@@ -11,6 +13,8 @@ mod tracklist;
 mod view;
 mod work;
 
+pub use convert::{AudioFormat, Ffmpeg};
+pub use edits::{FolderEdit, PlaylistEdit, TagEdit};
 pub use grid::GridEdit;
 pub use mix::{Cell, Mix, MixTrack, Table, TableFormat};
 pub use soulseek::*;
@@ -21,7 +25,7 @@ use anyhow::{Context, Result};
 use core_model::{Analysis, Cue, Grid, GridSource, Waveform};
 use decode::{Loader, PcmTrack};
 use engine::output::{AudioOutput, OutputConfig};
-use engine::{Command, DECKS, EngineHandle, Shared, new_engine};
+use engine::{Command, DECKS, EngineHandle, Shared, SyncMode, new_engine};
 use library::{FolderWatcher, Library, TrackRow};
 use midi::{Input, Midi};
 use rekordbox::Device;
@@ -102,7 +106,8 @@ pub(crate) struct DeckSlot {
     pub loading: bool,
     /// Rises with every load, so a slow load cannot replace a newer one.
     pub serial: u64,
-    pub fx_sent: f64,
+    /// Effect lengths in beats that the engine knows, where they were chosen in bars.
+    pub fx_sent: [f64; engine::FX_UNITS],
 }
 
 pub(crate) struct State {
@@ -114,6 +119,21 @@ pub(crate) struct State {
     pub output: OutputView,
     pub devices: Vec<Device>,
     pub taps: Vec<f64>,
+    /// As the last frame had it.
+    pub leader: Option<usize>,
+}
+
+impl State {
+    /// A synced deck that takes the lead keeps its tempo. The pitch fader has to show it,
+    /// or the next touch would make the tempo jump. Returns the deck whose fader moved.
+    fn lead(&mut self, leader: Option<usize>, tempo: impl Fn(usize) -> f64) -> Option<usize> {
+        if std::mem::replace(&mut self.leader, leader) == leader {
+            return None;
+        }
+        let d = leader.filter(|&d| self.decks[d].controls.sync != SyncMode::Off)?;
+        self.decks[d].controls.show_rate(tempo(d));
+        Some(d)
+    }
 }
 
 pub(crate) struct Inner {
@@ -179,6 +199,7 @@ impl Session {
             selected: None,
             settings,
             recording: None,
+            leader: None,
             output: OutputView::default(),
             devices: vec![],
             taps: vec![],
@@ -418,3 +439,25 @@ impl Session {
 }
 
 pub(crate) const TICK: Duration = Duration::from_millis(16);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pitch_fader_follows_a_deck_that_takes_the_lead() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { data: dir.path().join("data"), music: dir.path().join("music") };
+        let s = Session::open(paths, |_| {}).unwrap();
+        let mut st = s.state();
+        st.decks[1].controls.sync = SyncMode::Beat;
+        st.decks[1].controls.pitch_range = 0.08;
+        assert_eq!(st.lead(Some(1), |_| 1.04), Some(1));
+        let c = &st.decks[1].controls;
+        assert!(c.rate == 1.04 && (c.pitch - 0.75).abs() < 1e-6);
+        // It is the DJ's from then on, and a deck on its own has the right one already.
+        assert_eq!(st.lead(Some(1), |_| 1.0), None);
+        assert_eq!(st.lead(Some(2), |_| 1.04), None);
+        assert_eq!(st.decks[2].controls.rate, 1.0);
+    }
+}

@@ -6,7 +6,7 @@
   color-scheme: light;
   --bg: #8fd0d8; --panel: #a9dde2; --sheet: #eefafb; --raised: #d9f1f3; --hover: #f1fbfc; --pressed: #a5d6dc;
   --line: #0b566930; --line-strong: #2f7f8f; --text: #03212e; --muted: #0d4354; --soft: #0f3a49;
-  --deck1: #00549c; --deck2: #b8320c; --shared: #006650; --warn: #7a4c00; --bad: #b01832; --on-accent: #ffffff;
+  --deck1: #00549c; --deck2: #b8320c; --deck3: #5a2fa0; --deck4: #9c1c64; --shared: #006650; --warn: #7a4c00; --bad: #b01832; --on-accent: #ffffff;
   --cue: #7a3f00; --bad-text: #a01028; --vu: #00a088; --vu-warn: #ffb000; --vu-bad: #f03a3a; --filter: #03212e; --on-filter: #ffffff;
   --field: #ffffffa6; --pop: #e9f8fa; --well: #04384a66; --row: #ffffff80; --row-sel: #a4dcea;
   --note: #ffe9ad; --on-note: #4a3000; --tag-ink: 45%; --shade: #02344766; --radius: 10px;
@@ -15,12 +15,15 @@
   --edge: inset 0 1px #fff, inset 0 -1px 2px #0b566940, 0 1px 3px #02344759;
   --texture: url('./textures/water.webp') center / cover;
   --wave-bg: #ffffff; --wave-ruler: #e2f1f4; --wave-line: #03212e; --wave-shared: #006650;
-  --wave-deck1: #00549c; --wave-deck2: #b8320c; --wave-low1: #2f8fd8; --wave-low2: #f0714a; --wave-mid: #1d5168; --wave-high: #03212e;
+  --wave-deck1: #00549c; --wave-deck2: #b8320c; --wave-deck3: #5a2fa0; --wave-deck4: #9c1c64; --wave-low1: #2f8fd8; --wave-low2: #f0714a; --wave-low3: #8f6cd8; --wave-low4: #d85c9c; --wave-mid: #1d5168; --wave-high: #03212e;
 }
 
 /* Panels are only a clearer layer in the water, with the faintest edge where they meet. */
 html.wet[data-theme='water'] :is(.app > header, .deck, .mixer, .player) { background: linear-gradient(#ffffff1f, #ffffff12); border-color: transparent; text-shadow: 0 0 5px #d8f6f8, 0 0 2px #d8f6f8b0; }
 html.wet[data-theme='water'] .app > .decks { background: none; gap: 0; }
+/* The tab in front is as clear as its deck. */
+html.wet[data-theme='water'] .tabs { background: #0344541f; }
+html.wet[data-theme='water'] .tabs .tab.on { background: #ffffff4d; }
 html.wet[data-theme='water'] .splitter { background: #ffffff1f; }
 html.wet[data-theme='water'] .splitter:is(:hover, .active) { background: #ffffff66; }
 html.wet[data-theme='water'] .splitter::before { background: #ffffffd9; box-shadow: 0 1px 3px #02344799; }
@@ -52,4 +55,5 @@ html.wet[data-theme='water'] .fader .mark { background: #04384a80; }
 html.wet[data-theme='water'] .fader .cap:not(#_, .decks.cut *) { background: none; border: 0; box-shadow: none; border-radius: 9px; --dye: var(--color); --dyed: 0.93; }
 
 /* Rows that stay while the rest of a short deck scrolls under them have to cover it: a still piece of the same pool. */
+html.wet[data-theme='water'] .decks.cut .tabs { background: linear-gradient(#0344541f, #0344541f), var(--texture); background-attachment: fixed; }
 html.wet[data-theme='water'] .decks.cut .deck > :is(.head, .transport) { background: linear-gradient(#ffffff2e, #ffffff2e), var(--texture); background-attachment: fixed; margin-inline: -10px; padding-inline: 10px; }

@@ -6,13 +6,13 @@
   color-scheme: light;
   --bg: #f1f0ec; --panel: #fcfbf9; --sheet: #fcfbf9; --raised: #fcfbf9; --hover: #eae8e2; --pressed: #dcd9d1;
   --line: #dedbd4; --line-strong: #aeaaa0; --text: #17181a; --muted: #696761; --soft: #46474a;
-  --deck1: #1f59bf; --deck2: #c24a14; --shared: #0a7552; --warn: #8a5c00; --bad: #b8263d; --on-accent: #ffffff;
+  --deck1: #1f59bf; --deck2: #c24a14; --deck3: #6b3fa8; --deck4: #a8256b; --shared: #0a7552; --warn: #8a5c00; --bad: #b8263d; --on-accent: #ffffff;
   --cue: #946000; --bad-text: #b8263d; --vu: #2f8f6b; --filter: #ffffff; --on-filter: #17181a;
   --field: #ffffff; --pop: #fcfbf9; --well: #e4e1da; --row: #f1f0ec; --row-sel: #dfe6f1;
   --note: #fbf0cf; --on-note: #5c4200; --tag-ink: 55%; --shade: #17181424; --radius: 2px;
   --cap-hi: #ffffff; --cap: #ffffff; --cap-lo: #ffffff; --cap-edge: #17181a; --knob-face: #f1f0ec;
   --wave-bg: #fcfbf9; --wave-ruler: #f1f0ec; --wave-line: #17181a; --wave-shared: #0a7552;
-  --wave-deck1: #1f59bf; --wave-deck2: #c24a14; --wave-low1: #84a9e3; --wave-low2: #ef9c74; --wave-mid: #4d4f55; --wave-high: #17181a;
+  --wave-deck1: #1f59bf; --wave-deck2: #c24a14; --wave-deck3: #6b3fa8; --wave-deck4: #a8256b; --wave-low1: #84a9e3; --wave-low2: #ef9c74; --wave-low3: #b79ae0; --wave-low4: #e594bd; --wave-mid: #4d4f55; --wave-high: #17181a;
 }
 /* `html` and the doubled classes outrank the components' own rules. */
 html[data-theme='minimal'] :is(.popover, dialog, .num, .tag, .ghost, .cap, .c-title i, .toasts > div, [role='switch'] i):not(#_) { border-radius: 2px; }
@@ -28,7 +28,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   color-scheme: light;
   --bg: #d8d0bc; --panel: #f4efe2; --sheet: #f8f4ea; --raised: #fbf8ef; --hover: #e9e1cd; --pressed: #d8cdb2;
   --line: #cfc6b0; --line-strong: #8f866f; --text: #26231d; --muted: #655e4e; --soft: #464136;
-  --deck1: #1f4e9c; --deck2: #b3321f; --shared: #2a6b45; --warn: #875600; --bad: #a81f2f; --on-accent: #fffdf6;
+  --deck1: #1f4e9c; --deck2: #b3321f; --deck3: #5f3a8c; --deck4: #8f2b62; --shared: #2a6b45; --warn: #875600; --bad: #a81f2f; --on-accent: #fffdf6;
   --cue: #875600; --bad-text: #a81f2f; --vu: #4d8a63; --filter: #26231d; --on-filter: #fffdf6;
   --field: #fffdf7; --pop: #fbf8ef; --well: #ddd4bf; --row: #efe8d7; --row-sel: #d5deea;
   --note: #f3dfa4; --on-note: #4a3500; --tag-ink: 45%; --shade: #4a3f2540;
@@ -36,14 +36,14 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --texture: url('./textures/paper.webp'); --radius: 2px;
   --title: 'Iowan Old Style', Cambria, 'Times New Roman', serif;
   --wave-bg: #fbf8ef; --wave-ruler: #ebe4d2; --wave-line: #26231d; --wave-shared: #2a6b45;
-  --wave-deck1: #1f4e9c; --wave-deck2: #b3321f; --wave-low1: #86a6d8; --wave-low2: #dd8d78; --wave-mid: #5a544a; --wave-high: #1d1a15;
+  --wave-deck1: #1f4e9c; --wave-deck2: #b3321f; --wave-deck3: #5f3a8c; --wave-deck4: #8f2b62; --wave-low1: #86a6d8; --wave-low2: #dd8d78; --wave-low3: #b09ad0; --wave-low4: #d08fb2; --wave-mid: #5a544a; --wave-high: #1d1a15;
 }
 
 [data-theme='wood-light'] {
   color-scheme: light;
   --bg: #5f3c1d; --panel: #d3a773; --sheet: #f3e6cf; --raised: #f1dcb6; --hover: #fdf3df; --pressed: #cfa670;
   --line: #b98f5e; --line-strong: #8c6437; --text: #241406; --muted: #432a10; --soft: #4a3219;
-  --deck1: #0f5868; --deck2: #a03a14; --shared: #2c652c; --warn: #754700; --bad: #9c201d; --on-accent: #fff8ea;
+  --deck1: #0f5868; --deck2: #a03a14; --deck3: #573078; --deck4: #7d1f4d; --shared: #2c652c; --warn: #754700; --bad: #9c201d; --on-accent: #fff8ea;
   --cue: #8a4a00; --bad-text: #9c201d; --vu: #5b9a4c; --filter: #2b1a0b; --on-filter: #fff8ea;
   --field: #fffaf0; --pop: #f8ecd6; --well: #7a5230; --row: #ead7b6; --row-sel: #cfd9cf;
   --note: #fbe3a0; --on-note: #4a3000; --tag-ink: 45%; --shade: #4a2c0c66;
@@ -51,13 +51,13 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --cap-hi: #fbeed6; --cap: #e3c497; --cap-lo: #c79c66; --cap-edge: #6d4a24;
   --texture: url('./textures/wood-light.webp') 0 0 / 2048px;
   --wave-bg: #f7ecd8; --wave-ruler: #e6d1ab; --wave-line: #2b1a0b; --wave-shared: #2c652c;
-  --wave-deck1: #0f5868; --wave-deck2: #a03a14; --wave-low1: #6fa7b0; --wave-low2: #d98a62; --wave-mid: #7b5227; --wave-high: #2b1a0b;
+  --wave-deck1: #0f5868; --wave-deck2: #a03a14; --wave-deck3: #573078; --wave-deck4: #7d1f4d; --wave-low1: #6fa7b0; --wave-low2: #d98a62; --wave-low3: #a588bd; --wave-low4: #c48099; --wave-mid: #7b5227; --wave-high: #2b1a0b;
 }
 
 [data-theme='wood-dark'] {
   --bg: #0d0603; --panel: #472a1a; --sheet: #22140c; --raised: #2a180e; --hover: #40281a; --pressed: #5d3f27;
   --line: #1c1009; --line-strong: #80603a; --text: #f5e8d2; --muted: #cdb08c; --soft: #dcc7a8;
-  --deck1: #86cbc4; --deck2: #eda64e; --shared: #a5c96e; --warn: #f0c44c; --bad: #ef7460; --on-accent: #1c0f07;
+  --deck1: #86cbc4; --deck2: #eda64e; --deck3: #c3a4e6; --deck4: #f09aae; --shared: #a5c96e; --warn: #f0c44c; --bad: #ef7460; --on-accent: #1c0f07;
   --cue: #f0c44c; --bad-text: #ffab9b; --vu: #8fb35a; --filter: #f2dcae; --on-filter: #2a180e;
   --field: #160c06; --pop: #2a190f; --well: #0e0703; --row: #2f1d12; --row-sel: #54381f;
   --note: #4a3510; --on-note: #ffe3a0; --shade: #000c;
@@ -66,14 +66,14 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --needle: #1c0f07;
   --texture: url('./textures/wood-dark.webp') 0 0 / 2048px;
   --wave-bg: #120a05; --wave-ruler: #22140c; --wave-line: #f5e8d2; --wave-shared: #a5c96e;
-  --wave-deck1: #86cbc4; --wave-deck2: #eda64e; --wave-low1: #2f7f7b; --wave-low2: #b5571f; --wave-mid: #e0a850; --wave-high: #fff3da;
+  --wave-deck1: #86cbc4; --wave-deck2: #eda64e; --wave-deck3: #c3a4e6; --wave-deck4: #f09aae; --wave-low1: #2f7f7b; --wave-low2: #b5571f; --wave-low3: #6f4f96; --wave-low4: #a34560; --wave-mid: #e0a850; --wave-high: #fff3da;
 }
 
 [data-theme='metal-light'] {
   color-scheme: light;
   --bg: #7d838a; --panel: #cdd1d5; --sheet: #e6e9ec; --raised: #e4e7ea; --hover: #f7f9fa; --pressed: #b3b9c0;
   --line: #a0a7ae; --line-strong: #7b828a; --text: #14171b; --muted: #444b53; --soft: #353b42;
-  --deck1: #005c9f; --deck2: #a94000; --shared: #0a664a; --warn: #704b00; --bad: #ab1e2d; --on-accent: #ffffff;
+  --deck1: #005c9f; --deck2: #a94000; --deck3: #5b34a3; --deck4: #9c1f63; --shared: #0a664a; --warn: #704b00; --bad: #ab1e2d; --on-accent: #ffffff;
   --cue: #8a4b00; --bad-text: #ab1e2d; --vu: #2fae77; --filter: #14171b; --on-filter: #ffffff;
   --field: #f8fafb; --pop: #eef0f2; --well: #2a2e33; --row: #d9dde1; --row-sel: #bcd3e6;
   --note: #ffe49a; --on-note: #453200; --tag-ink: 45%; --shade: #1a202866;
@@ -87,14 +87,14 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
 [data-theme='metal-dark'] {
   --bg: #0c0d0f; --panel: #33373c; --sheet: #202327; --raised: #42474d; --hover: #535960; --pressed: #6a7179;
   --line: #191b1e; --line-strong: #6d747d; --text: #f2f4f6; --muted: #b9c0c8; --soft: #d3d8de;
-  --deck1: #8fd3ee; --deck2: #ff9550; --shared: #63e0a4; --bad: #ff6f7f; --bad-text: #ffb0ba;
+  --deck1: #8fd3ee; --deck2: #ff9550; --deck3: #c2a8f5; --deck4: #ff93c0; --shared: #63e0a4; --bad: #ff6f7f; --bad-text: #ffb0ba;
   --field: #141619; --pop: #2a2e32; --well: #08090a; --row: #2b2f34; --row-sel: #3c4c5a;
   --sheen: linear-gradient(#ffffff26, #ffffff00 50%, #00000040); --edge: inset 0 1px #ffffff30, 0 1px 2px #000a;
   --cap-hi: #7d858e; --cap: #4a5057; --cap-lo: #2a2e32;
   --knob-face: conic-gradient(#7b838b, #34393e, #99a1a9, #34393e, #7b838b, #34393e, #99a1a9, #34393e, #7b838b);
   --knob-shadow: 0 2px 4px #000a; --needle: #ffffff;
   --texture: url('./textures/metal.webp'); --radius: 4px;
-  --wave-bg: #0a0b0d; --wave-deck1: #8fd3ee; --wave-deck2: #ff9550; --wave-shared: #63e0a4; --wave-low1: #3c86a8; --wave-low2: #d0581c; --wave-mid: #c9b79a;
+  --wave-bg: #0a0b0d; --wave-deck1: #8fd3ee; --wave-deck2: #ff9550; --wave-deck3: #c2a8f5; --wave-deck4: #ff93c0; --wave-shared: #63e0a4; --wave-low1: #3c86a8; --wave-low2: #d0581c; --wave-low3: #6f54b0; --wave-low4: #b83c78; --wave-mid: #c9b79a;
 }
 
 /* Flat light shells, a black screen and one colour per encoder. */
@@ -102,7 +102,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   color-scheme: light;
   --bg: #c6c6c2; --panel: #e6e6e2; --sheet: #f1f1ee; --raised: #fbfbf9; --hover: #ffffff; --pressed: #cfcfca;
   --line: #cbcbc6; --line-strong: #a3a39d; --text: #111111; --muted: #585854; --soft: #3a3a37;
-  --deck1: #48a4e4; --deck2: #ff5f26; --shared: #38b56e; --warn: #f2b600; --bad: #f04a35; --on-accent: #111111;
+  --deck1: #48a4e4; --deck2: #ff5f26; --deck3: #a98bf0; --deck4: #ff85bb; --shared: #38b56e; --warn: #f2b600; --bad: #f04a35; --on-accent: #111111;
   --shared-text: #14653a; --warn-text: #805300; --cue: #c23a06; --bad-text: #b32412; --vu: #38b56e;
   --filter: #111111; --on-filter: #ffffff;
   --field: #ffffff; --pop: #f6f6f3; --well: #111111; --row: #e4e4e0; --row-sel: #ffd9c9;
@@ -112,7 +112,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --radius: 5px; --title: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --font: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --wave-bg: #0b0b0b; --wave-ruler: #1c1c1b; --wave-line: #ffffff; --wave-shared: #4fe08c;
-  --wave-deck1: #48a4e4; --wave-deck2: #ff5f26; --wave-low1: #1f78c4; --wave-low2: #e8420c; --wave-mid: #ffc21a; --wave-high: #ffffff;
+  --wave-deck1: #48a4e4; --wave-deck2: #ff5f26; --wave-deck3: #a98bf0; --wave-deck4: #ff85bb; --wave-low1: #1f78c4; --wave-low2: #e8420c; --wave-low3: #6c48c8; --wave-low4: #d8337f; --wave-mid: #ffc21a; --wave-high: #ffffff;
 }
 [data-theme='synth'] :is(button:not(.item, .tag, .plain), .deck select, .knob span, .lbl, h3) { text-transform: lowercase; }
 [data-theme='synth'] .knob { --needle: #ffffff; --knob-face: #111111; }
@@ -126,7 +126,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   color-scheme: light;
   --bg: #17171a; --panel: #c9c8c4; --sheet: #1d1d20; --raised: #dddcd8; --hover: #efeeea; --pressed: #a9a8a3;
   --line: #8f8e89; --line-strong: #74736e; --text: #161617; --muted: #45443f; --soft: #33322f;
-  --deck1: #c4181c; --deck2: #1c5a94; --shared: #1c6640; --warn: #6e4a00; --bad: #b5161a; --on-accent: #ffffff;
+  --deck1: #c4181c; --deck2: #1c5a94; --deck3: #6a3d94; --deck4: #93265e; --shared: #1c6640; --warn: #6e4a00; --bad: #b5161a; --on-accent: #ffffff;
   --cue: #9a1216; --bad-text: #9a1216; --vu: #3fae6c; --filter: #161617; --on-filter: #ffffff;
   --field: #f1f0ec; --pop: #dddcd8; --well: #17171a; --row: #d0cfcb; --row-sel: #bdc9d4;
   --note: #ffe49a; --on-note: #453200; --tag-ink: 45%; --shade: #0008;
@@ -135,14 +135,14 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --knob-face: radial-gradient(#e9e8e4 52%, #232326 56%); --knob-shadow: 0 2px 3px #0007;
   --radius: 2px; --title: 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --wave-bg: #101012; --wave-ruler: #1d1d20; --wave-line: #f1f0ec; --wave-shared: #6fdc98;
-  --wave-deck1: #ff4a3d; --wave-deck2: #7fb9ea; --wave-low1: #b3201c; --wave-low2: #2e6ca6; --wave-mid: #c9b48c; --wave-high: #f6f4ee;
+  --wave-deck1: #ff4a3d; --wave-deck2: #7fb9ea; --wave-deck3: #c79af0; --wave-deck4: #ff8fbe; --wave-low1: #b3201c; --wave-low2: #2e6ca6; --wave-low3: #6d3f9c; --wave-low4: #a33068; --wave-mid: #c9b48c; --wave-high: #f6f4ee;
 }
 /* The library is the rubber base, so it goes back to light on black. */
 [data-theme='turntable'] .library {
   color-scheme: dark; color: var(--text);
   --text: #edece8; --muted: #a9a8a2; --soft: #cfcec9; --line: #34343a; --line-strong: #56565e;
   --raised: #2c2c31; --hover: #3a3a41; --pressed: #4a4a52; --field: #101012; --row: #2a2a2f; --row-sel: #4a2224; --pop: #26262a;
-  --deck1: #ff5a4e; --deck2: #7fb9ea; --shared: #6fdc98; --shared-text: #6fdc98; --warn: #f0c04a; --warn-text: #f0c04a; --bad: #ff5a4e; --bad-text: #ff9a90;
+  --deck1: #ff5a4e; --deck2: #7fb9ea; --deck3: #c79af0; --deck4: #ff8fbe; --shared: #6fdc98; --shared-text: #6fdc98; --warn: #f0c04a; --warn-text: #f0c04a; --bad: #ff5a4e; --bad-text: #ff9a90;
   --on-accent: #161617; --tag-ink: 100%; --sheen: none; --sheen-on: none; --edge: none;
 }
 /* Strobe dots, as on the edge of the platter. */
@@ -157,7 +157,7 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   color-scheme: light;
   --bg: #f2f2f7; --panel: #ffffff; --sheet: #ffffff; --raised: #ebebf0; --hover: #dfdfe5; --pressed: #cfcfd6;
   --line: #dcdce1; --line-strong: #b4b4bb; --text: #1c1c1e; --muted: #68686d; --soft: #48484a;
-  --deck1: #32ade6; --deck2: #ff8a3d; --shared: #f7c600; --warn: #ff9500; --bad: #ff3b30; --on-accent: #1c1c1e;
+  --deck1: #32ade6; --deck2: #ff8a3d; --deck3: #b08cf5; --deck4: #ff7eb6; --shared: #f7c600; --warn: #ff9500; --bad: #ff3b30; --on-accent: #1c1c1e;
   --shared-text: #7d5a00; --warn-text: #954f00; --cue: #954f00; --bad-text: #c4170d; --vu: #34c759; --vu-warn: #ffcc00; --vu-bad: #ff3b30;
   --filter: #1c1c1e; --on-filter: #ffffff;
   --field: #ececf1; --pop: #ffffff; --well: #d8d8de; --row: #f4f4f7; --row-sel: #ffeaa3;
@@ -165,19 +165,19 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   --cap-hi: #ffffff; --cap: #ffffff; --cap-lo: #ffffff; --cap-edge: #c9c9cf;
   --knob-face: #ffffff; --knob-shadow: 0 1px 3px #0003; --radius: 8px;
   --wave-bg: #ffffff; --wave-ruler: #f2f2f7; --wave-line: #1c1c1e; --wave-shared: #7d5a00;
-  --wave-deck1: #0a84c6; --wave-deck2: #d65a00; --wave-low1: #7cc8ee; --wave-low2: #ffb585; --wave-mid: #8e8e93; --wave-high: #1c1c1e;
+  --wave-deck1: #0a84c6; --wave-deck2: #d65a00; --wave-deck3: #7b4bd6; --wave-deck4: #c73a86; --wave-low1: #7cc8ee; --wave-low2: #ffb585; --wave-low3: #c3abf2; --wave-low4: #f5a8cd; --wave-mid: #8e8e93; --wave-high: #1c1c1e;
 }
 [data-theme='notes-dark'] {
   --bg: #000000; --panel: #1c1c1e; --sheet: #1c1c1e; --raised: #323235; --hover: #414145; --pressed: #545458;
   --line: #38383a; --line-strong: #636366; --text: #ffffff; --muted: #a1a1a8; --soft: #d1d1d6;
-  --deck1: #64d2ff; --deck2: #ff9f5a; --shared: #ffd60a; --warn: #ff9f0a; --bad: #ff453a; --on-accent: #1c1c1e;
+  --deck1: #64d2ff; --deck2: #ff9f5a; --deck3: #bf9bff; --deck4: #ff8ac2; --shared: #ffd60a; --warn: #ff9f0a; --bad: #ff453a; --on-accent: #1c1c1e;
   --cue: #ffb340; --bad-text: #ff8a82; --vu: #30d158; --vu-warn: #ffd60a; --vu-bad: #ff453a;
   --field: #2c2c2e; --pop: #242426; --well: #48484a; --row: #28282a; --row-sel: #574500;
   --note: #4a3b00; --on-note: #ffe680;
   --cap-hi: #e5e5ea; --cap: #e5e5ea; --cap-lo: #e5e5ea; --cap-edge: #000000; --cap-line: #1c1c1e;
   --knob-face: #48484a; --knob-shadow: 0 1px 3px #0008; --radius: 8px;
   --wave-bg: #1c1c1e; --wave-ruler: #2c2c2e; --wave-line: #ffffff; --wave-shared: #ffd60a;
-  --wave-deck1: #64d2ff; --wave-deck2: #ff9f5a; --wave-low1: #1f7fb8; --wave-low2: #c9561a; --wave-mid: #aeaeb2; --wave-high: #ffffff;
+  --wave-deck1: #64d2ff; --wave-deck2: #ff9f5a; --wave-deck3: #bf9bff; --wave-deck4: #ff8ac2; --wave-low1: #1f7fb8; --wave-low2: #c9561a; --wave-low3: #7347c4; --wave-low4: #b83478; --wave-mid: #aeaeb2; --wave-high: #ffffff;
 }
 /* The components' own styles load later, so these selectors have to be more specific than theirs. */
 [data-theme^='notes'] :is(button, select, input) { border-color: transparent; }
@@ -185,7 +185,8 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
 [data-theme^='notes'] .app > header { background: var(--bg); border-bottom-color: transparent; }
 [data-theme^='notes'] .wavebox > .waves { margin: 0 8px; border-radius: 12px; }
 [data-theme^='notes'] .app > .decks { gap: 8px; padding: 0 8px; background: var(--bg); }
-[data-theme^='notes'] .decks > :is(.deck, .mixer) { border-radius: 12px; }
+[data-theme^='notes'] .decks :is(.deck, .mixer) { border-radius: 12px; }
+[data-theme^='notes'] .decks .deck { border-top-left-radius: 0; }
 [data-theme^='notes'] .fader > .cap { border-radius: 7px; }
 [data-theme^='notes'] .app > .library { background: var(--bg); }
 [data-theme^='notes'] .library > :is(.main, .online) { background: var(--sheet); margin-right: 8px; border-radius: 12px 12px 0 0; overflow: hidden; }
@@ -203,14 +204,14 @@ html[data-theme='minimal'] dialog::backdrop { background: #f1f0ecb0; }
   color-scheme: light;
   --bg: #ffffff; --panel: #ffffff; --sheet: #ffffff; --raised: #f0f0f0; --hover: #e4e4e4; --pressed: #d0d0d0;
   --line: #e6e6e6; --line-strong: #b4b4b4; --text: #000000; --muted: #555555; --soft: #222222;
-  --deck1: #000000; --deck2: #6a6a6a; --shared: #000000; --warn: #000000; --bad: #000000; --on-accent: #ffffff;
+  --deck1: #000000; --deck2: #6a6a6a; --deck3: #3a3a3a; --deck4: #949494; --shared: #000000; --warn: #000000; --bad: #000000; --on-accent: #ffffff;
   --cue: #000000; --bad-text: #000000; --vu: #b8f500; --vu-warn: #5a5a5a; --vu-bad: #000000; --filter: #f0f0f0; --on-filter: #000000;
   --field: #f0f0f0; --pop: #ffffff; --well: #e4e4e4; --row: #f7f7f7; --row-sel: #e6ff99;
   --note: #e6ff99; --on-note: #000000; --tag-ink: 0%; --shade: #00000030; --radius: 6px; --lime: #b8f500;
   --knob-face: #f0f0f0;
   --font: 'Times New Roman', Times, 'Liberation Serif', serif;
   --wave-bg: #ffffff; --wave-ruler: #f0f0f0; --wave-line: #000000; --wave-shared: #000000;
-  --wave-deck1: #000000; --wave-deck2: #6a6a6a; --wave-low1: #b8f500; --wave-low2: #b8f500; --wave-mid: #5e5e5e; --wave-high: #000000;
+  --wave-deck1: #000000; --wave-deck2: #6a6a6a; --wave-deck3: #3a3a3a; --wave-deck4: #949494; --wave-low1: #b8f500; --wave-low2: #b8f500; --wave-low3: #b8f500; --wave-low4: #b8f500; --wave-mid: #5e5e5e; --wave-high: #000000;
 }
 /* Times has small letters, so they are drawn as tall as those of the other looks. Lines keep their height. */
 html[data-theme='times'], html[data-theme='times'] .deck .title b:not(#_) { font-size-adjust: 0.5; }

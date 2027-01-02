@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 pub fn write(path: &Path, placed: &[Placed], playlists: &[ExportPlaylist]) -> Result<()> {
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = crate::now().format("%Y-%m-%d").to_string();
     let lib = if path.exists() {
         OneLib::open(path).context("the OneLibrary already on this stick cannot be read")?
     } else {

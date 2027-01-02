@@ -118,6 +118,24 @@ impl Client {
         let _ = self.0.forget_search(query);
     }
 
+    /// Asks a user what is in the folder of one of their files. The answer comes later;
+    /// take it with [`Client::folder`].
+    pub fn ask_folder(&self, user: &str, path: &str) -> Result<()> {
+        let folder = hit::split(path).0;
+        if folder.is_empty() {
+            bail!("this file is not in a folder");
+        }
+        // An older answer that nobody took.
+        let _ = self.0.take_folder_contents(user, folder);
+        self.0.request_folder_contents(user, folder).map_err(|e| anyhow!("{e}"))
+    }
+
+    /// The playable files in the folder of this file, once the user has answered.
+    pub fn folder(&self, user: &str, path: &str) -> Option<Vec<Hit>> {
+        let folder = hit::split(path).0;
+        self.0.take_folder_contents(user, folder).map(|dirs| Hit::from_folder(user, folder, &dirs))
+    }
+
     /// Asks a user for a file. It is written into `dir` under the name the user gave
     /// it, replacing a file of that name, so `dir` should be empty.
     pub fn download(&self, user: &str, path: &str, size: u64, dir: &Path) -> Result<Receiver<Status>> {

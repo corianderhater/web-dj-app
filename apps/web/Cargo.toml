@@ -1,0 +1,23 @@
+[package]
+name = "app-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The app as a web page: the same session, run by browser threads"
+
+[[bin]]
+name = "offline-dj-web"
+path = "src/main.rs"
+test = false
+
+[target.'cfg(target_os = "wasi")'.dependencies]
+core-model.workspace = true
+cdj-export.workspace = true
+engine.workspace = true
+library.workspace = true
+midi.workspace = true
+session.workspace = true
+web-host.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -1,25 +1,41 @@
 # Offline DJ
 
-A two-deck DJ player for Windows and macOS that treats 5/4, 7/8 and other odd meters
+A DJ player with 2 to 16 decks for Windows and macOS that treats 5/4, 7/8 and other odd meters
 like any other. It works without internet. The only part that uses the network is
-Soulseek, and only after you connect.
+Soulseek, and only after you connect or ask for FFmpeg, which converts downloads.
 
 - Two modes: Preview, for browsing with covers and one simple player, and Performance,
-  with two decks and the mixer.
+  with the decks and the mixer. The decks of each side are tabs, as in a browser: + adds
+  one, up to eight on each side, and E or I goes on to the next.
 - Plays MP3, M4A/AAC, FLAC, WAV, AIFF and OGG from folders and Rekordbox USB sticks.
 - Finds tempo, meter, downbeat, key and loudness in the background. Results follow the
   file when it is moved or renamed.
 - Loops, jumps and effects in beats or bars of any length. Beat, bar and ratio sync
   (3:2, 4:3), and a ruler that shows when the bars of both tracks next meet.
+- *Sync* starts the bars together and shows how often they meet: every 12 beats for 3/4
+  with 4/4. Choose *Beat* next to it to line up only the beats.
+- *Master* on a deck makes the synced decks follow it, until it stops. Then a deck that is
+  still playing takes over at the tempo it has.
+- A clock in the middle of the top bar shows the tempo and beat of the master deck. Press
+  *Master* on it, or type a BPM, and the synced decks follow the clock instead.
+- Two effects in a row on every deck: echo, reverb, filter, flanger, phaser, chorus, gate,
+  roll, drive and crush, each with an amount and three knobs of its own.
+- Every deck can be on either side of the crossfader or beside it.
+- Wrong tempo found? Click the BPM on a deck, in the preview player or in a list and type
+  the right one.
 - Key lock, EQ, filter, hot cues, headphone cue on a second device or channels 3/4.
 - Records the mix to WAV or FLAC with a track list (`.cue` and `.txt`).
   When a recording stops, its playlist opens. Choose the columns and export it to Excel
   (`.xlsx`), CSV or text. *Last mix* opens it again later.
 - MIDI learn, mapping files, and import of Mixxx `.midi.xml` mappings.
+- Loads a track by dragging it from any list onto a deck or its tab.
 - Playlists by drag and drop: from folders, sticks and other playlists, many tracks at
   once, and reordering inside a playlist. Playlists can be sorted into folders, which are
   kept when they are exported to a stick.
 - Music folders open into their subfolders, as on the disk.
+- Every list has its own order, shown in the *#* column: all tracks, folders, tags, sticks
+  and playlists. Drag tracks, or click a number and type another. Sort by any column and
+  click *#* to come back. On sticks this changes only what the app shows.
 - Tags for tracks. Filter any list by one or more tags. They stay in the app and are not
   exported.
 - Exports playlists to USB sticks for CDJs.
@@ -66,6 +82,37 @@ the top level of an empty stick. Tap a chosen track again for its menu.
 
 There is no layout for phones yet, and no headphone cue on a second device.
 
+## In a browser
+
+The same program also runs as a web page, with nothing to install: people open the page,
+choose their USB stick and mix. It is at
+[pischingersound.com/tools/dj](https://pischingersound.com/tools/dj/).
+
+`apps/web` compiles the Rust code to WebAssembly with threads, and `ui/src/web` gives it
+what a computer would: a disk, sound devices, MIDI and threads. The interface is the same.
+Music stays on the visitor's computer.
+
+| | Chrome and Edge on a computer | Firefox and Safari |
+|---|---|---|
+| Playing, effects, key lock, recording | yes | not tested |
+| Second sound device for headphones | yes | depends on the browser |
+| Controllers | yes | Firefox may; Safari has none |
+| Export to a stick | yes | no |
+
+There is no Soulseek, no ASIO and no FFmpeg. The library and recordings are kept in the
+browser until its data is cleared, so download recordings you want to keep. Tracks are held
+unpacked in memory, about 115 MB for five minutes. For a paid night, use the desktop app.
+
+To build it, unpack [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases) 35 into
+`~/.wasi-sdk/35`, or set `WASI_SDK_PATH` to where it is. Then:
+
+    npm run build:web    # into ui/dist-web; add `-- --fast` while working on it
+    npm run serve:web    # try it at http://localhost:5190
+    npm run site:web     # copy it into the website in ../primordial-web
+
+The page has to be served with `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp`; browsers allow shared memory only then.
+
 ## Test
 
     cargo test --workspace
@@ -90,6 +137,13 @@ works in one program at a time.
 
 - Lossless files and those with 320 kbps or more are shown first. This is what the other
   user's program says; a FLAC made from an MP3 looks like any other.
+- *Folder…* next to a file lists all the music in its folder. Everything is checked;
+  uncheck what you do not want and download the rest.
+- *Convert lossless to* turns FLAC, WAV and ALAC downloads into MP3 (320 kbps) or AIFF, with
+  tags and cover. Only the converted file is kept. MP3s and other compressed files stay as
+  they are. This needs [FFmpeg](https://ffmpeg.org): the app uses the one on your computer,
+  or downloads it once (about 100 MB) when you press *Get FFmpeg*. If a file cannot be
+  converted, the original is kept. Not on iPhone and iPad.
 - Nothing is shared unless you add folders. Anyone on Soulseek can download what is in
   them. Its [rules](https://www.slsknet.org/news/node/681) allow sharing and downloading
   only what you have the right to.
@@ -125,6 +179,7 @@ it needs [its own](https://github.com/michel/soulseek-rs/issues/12).
 | `crates/session` | The app's state; turns named actions into engine commands |
 | `crates/waveform-view` | GPU waveforms, compiled to WebAssembly |
 | `ui`, `apps/local` | Svelte interface and the desktop app around it |
+| `apps/web`, `ui/src/web`, `crates/web-host` | The browser version |
 
 The app keeps its library in the system's app data folder (`org.offlinedj.desktop`).
 Set `OFFLINE_DJ_DATA` to use another folder, for example to try things out. On sticks
@@ -154,6 +209,9 @@ to 51 ms. `crates/decode/src/mp3.rs` works this out per file, for reading and fo
 - **The real Soulseek network.** Searching, downloading, sharing and lost connections were
   only tried with a small server and a second user on one computer.
 - **MIDI hardware, two sound devices at once, and macOS.**
+- **The browser version with a real stick, on a Mac, and in Firefox and Safari.** It was
+  tried in Chrome on Windows with a generated stick, a simulated controller and simulated
+  headphones.
 
 Mixxx mappings that use JavaScript are only converted in part; the app lists what is
 missing.

@@ -116,11 +116,13 @@ impl Recorder {
     }
 
     /// Finishes the file, converting to FLAC if asked. Blocks until it is on disk.
-    /// Take the tap out of the engine first so the queue can run empty.
-    pub fn stop(mut self) -> Result<Vec<RecordedFile>> {
+    /// Take the tap out of the engine first so the queue can run empty. Also returns a last
+    /// message for the DJ, as from [`take_notice`](Self::take_notice).
+    pub fn stop(mut self) -> Result<(Vec<RecordedFile>, Option<String>)> {
         self.state.stop.store(true, Release);
         let t = self.thread.take().expect("stop runs once");
-        t.join().map_err(|_| anyhow::anyhow!("the recorder crashed"))?
+        let files = t.join().map_err(|_| anyhow::anyhow!("the recorder crashed"))??;
+        Ok((files, self.take_notice()))
     }
 }
 
@@ -301,69 +303,98 @@ fn header(frames: u64, rate: u32) -> [u8; HEADER as usize] {
     h
 }
 
-/// Feeds a WAV file to the FLAC encoder piece by piece.
-struct WavSource {
-    wav: hound::WavReader<io::BufReader<File>>,
-    buf: Vec<i32>,
-}
-
-impl flacenc::source::Source for WavSource {
-    fn channels(&self) -> usize {
-        self.wav.spec().channels as usize
-    }
-    fn bits_per_sample(&self) -> usize {
-        self.wav.spec().bits_per_sample as usize
-    }
-    fn sample_rate(&self) -> usize {
-        self.wav.spec().sample_rate as usize
-    }
-    fn read_samples<F: flacenc::source::Fill>(
-        &mut self,
-        block: usize,
-        dest: &mut F,
-    ) -> Result<usize, flacenc::error::SourceError> {
-        let ch = self.channels();
-        self.buf.clear();
-        for s in self.wav.samples::<i32>().take(block * ch) {
-            self.buf.push(s.map_err(|_| flacenc::error::SourceError::by_reason(flacenc::error::SourceErrorReason::IO(None)))?);
-        }
-        dest.fill_interleaved(&self.buf)?;
-        Ok(self.buf.len() / ch)
-    }
-    fn len_hint(&self) -> Option<usize> {
-        Some(self.wav.duration() as usize)
-    }
-}
-
 /// Converts and then removes the WAV, but only after the FLAC decoded to full length.
 fn to_flac(wav: &Path) -> Result<PathBuf> {
-    use flacenc::component::BitRepr;
-    use flacenc::error::Verify;
-    let reader = hound::WavReader::open(wav)?;
-    let frames = reader.duration() as u64;
-    ensure!(frames > 0, "the recording is empty");
-    let config = flacenc::config::Encoder::default().into_verified().map_err(|e| anyhow::anyhow!("{e:?}"))?;
-    let block = config.block_size;
-    let stream = flacenc::encode_with_fixed_block_size(&config, WavSource { wav: reader, buf: Vec::new() }, block)
-        .map_err(|e| anyhow::anyhow!("{e:?}"))?;
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    stream.write(&mut sink).map_err(|e| anyhow::anyhow!("{e:?}"))?;
     let out = wav.with_extension("flac");
     ensure!(!out.exists(), "{} already exists", out.display());
     let part = wav.with_extension("flac.part");
-    std::fs::write(&part, sink.as_slice())?;
-    let mut decoded = 0u64;
-    let check = decode::decode_bytes(std::fs::read(&part)?, Some("flac"), |_, s| {
-        decoded += s.len() as u64 / 2;
-        true
-    });
-    if check.is_err() || decoded != frames {
+    if let Err(e) = write_flac(wav, &part) {
         let _ = std::fs::remove_file(&part);
-        anyhow::bail!("the converted file did not verify");
+        return Err(e);
     }
     std::fs::rename(&part, &out)?;
     std::fs::remove_file(wav)?;
     Ok(out)
+}
+
+/// Goes through the recording in short pieces: a whole night does not fit in memory.
+fn write_flac(wav: &Path, to: &Path) -> Result<()> {
+    use flacenc::component::{BitRepr, Stream};
+    use flacenc::error::Verify;
+    use flacenc::source::{Context, Fill, FrameBuf};
+    let failed = |e: &dyn std::fmt::Debug| anyhow::anyhow!("{e:?}");
+
+    let mut wav = hound::WavReader::open(wav).context("the recording cannot be read")?;
+    let frames = wav.duration() as u64;
+    ensure!(frames > 0, "the recording is empty");
+    let spec = wav.spec();
+    let (channels, bits) = (spec.channels as usize, spec.bits_per_sample as usize);
+    let config = flacenc::config::Encoder::default().into_verified().map_err(|e| failed(&e))?;
+    let block = config.block_size;
+    let mut stream = Stream::new(spec.sample_rate as usize, channels, bits).map_err(|e| failed(&e))?;
+    stream.stream_info_mut().set_block_sizes(block, block).map_err(|e| failed(&e))?;
+    let bytes = |x: &dyn Fn(&mut flacenc::bitsink::ByteSink) -> bool| {
+        let mut sink = flacenc::bitsink::ByteSink::new();
+        ensure!(x(&mut sink), "the encoder failed");
+        Ok(sink.as_slice().to_vec())
+    };
+
+    let mut file = io::BufWriter::new(File::create(to)?);
+    // Written again at the end, when the length and the checksum are known.
+    file.write_all(&bytes(&|s| stream.write(s).is_ok())?)?;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let mut sum = Context::new(bits, channels);
+    let (mut smallest, mut largest) = (usize::MAX, 0);
+    let mut number = 0;
+    loop {
+        let mut blocks = Vec::with_capacity(threads * 16);
+        while blocks.len() < threads * 16 {
+            let samples: Vec<i32> = wav.samples().take(block * channels).collect::<Result<_, _>>()?;
+            if samples.is_empty() {
+                break;
+            }
+            sum.fill_interleaved(&samples).map_err(|e| failed(&e))?;
+            let mut b = FrameBuf::with_size(channels, block).map_err(|e| failed(&e))?;
+            b.fill_interleaved(&samples).map_err(|e| failed(&e))?;
+            blocks.push((number, b));
+            number += 1;
+        }
+        if blocks.is_empty() {
+            break;
+        }
+        let encode = |(number, b): &(usize, FrameBuf)| -> Result<Vec<u8>> {
+            let f = flacenc::encode_fixed_size_frame(&config, b, *number, stream.stream_info()).map_err(|e| failed(&e))?;
+            bytes(&|s| f.write(s).is_ok())
+        };
+        let encoded: Vec<Result<Vec<u8>>> = std::thread::scope(|s| {
+            let work: Vec<_> = blocks
+                .chunks(blocks.len().div_ceil(threads))
+                .map(|part| s.spawn(move || part.iter().map(encode).collect::<Vec<_>>()))
+                .collect();
+            work.into_iter().flat_map(|w| w.join().unwrap_or_else(|_| vec![Err(anyhow::anyhow!("the encoder crashed"))])).collect()
+        });
+        for e in encoded {
+            let e = e?;
+            (smallest, largest) = (smallest.min(e.len()), largest.max(e.len()));
+            file.write_all(&e)?;
+        }
+    }
+    let info = stream.stream_info_mut();
+    info.set_total_samples(frames as usize);
+    info.set_md5_digest(&sum.md5_digest());
+    info.set_frame_sizes(smallest, largest).map_err(|e| failed(&e))?;
+    file.seek(SeekFrom::Start(0))?;
+    file.write_all(&bytes(&|s| stream.write(s).is_ok())?)?;
+    file.into_inner().map_err(|e| e.into_error())?.sync_data()?;
+
+    let mut decoded = 0u64;
+    decode::decode_file(to, Some("flac"), |_, s| {
+        decoded += s.len() as u64 / 2;
+        true
+    })
+    .context("the converted file cannot be read")?;
+    ensure!(decoded == frames, "the converted file has {decoded} instead of {frames} frames");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -417,14 +448,25 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let (r, mut tx) = Recorder::start(opts(dir.path(), format)).unwrap();
             feed(&mut tx, 0..150_000);
-            let files = r.stop().unwrap();
-            assert_eq!(files.len(), 1);
+            let (files, notice) = r.stop().unwrap();
+            assert_eq!((files.len(), notice), (1, None));
             let got = read(&files[0].path);
             assert_eq!(got.len(), 150_000);
             check(&got, 0);
             // The WAV is gone after a successful conversion.
             assert_eq!(std::fs::read_dir(dir.path().join("stick")).unwrap().count(), 1);
         }
+    }
+
+    #[test]
+    fn the_dj_hears_when_flac_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (r, mut tx) = Recorder::start(opts(dir.path(), RecordFormat::Flac)).unwrap();
+        feed(&mut tx, 0..9000);
+        std::fs::write(r.current_file().unwrap().with_extension("flac"), "in the way").unwrap();
+        let (files, notice) = r.stop().unwrap();
+        assert!(notice.unwrap().contains("kept as WAV"));
+        check(&read(&files[0].path), 0);
     }
 
     #[test]
@@ -476,7 +518,7 @@ mod tests {
         feed(&mut tx, 0..48000 * 12);
         wait(|| r.seconds() >= 11.99);
         assert!(r.take_notice().unwrap().contains("laptop"));
-        let files = r.stop().unwrap();
+        let (files, _) = r.stop().unwrap();
         assert_eq!(files.len(), 2);
         assert_eq!(files[1].start, files[0].start + files[0].frames);
         assert_eq!(files[1].start + files[1].frames, 48000 * 12);

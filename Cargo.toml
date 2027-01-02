@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/local"]
+members = ["crates/*", "apps/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -18,6 +18,7 @@ cdj-export = { path = "crates/cdj-export" }
 midi = { path = "crates/midi" }
 session = { path = "crates/session" }
 soulseek = { path = "crates/soulseek" }
+web-host = { path = "crates/web-host" }
 stretch-sys = { path = "crates/stretch-sys" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -48,6 +49,13 @@ opt-level = 3
 
 [profile.dev.package.analysis]
 opt-level = 3
+
+# The browser version: one file that has to be downloaded.
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
 
 [profile.release]
 lto = "thin"

@@ -9,7 +9,7 @@
   --text: #e9ecf1;
   --muted: #959eac;
   --deck1: #4fc2ff;
-  --deck2: #ff9e42;
+  --deck2: #ff9e42; --deck3: #b58cff; --deck4: #ff7fbd;
   --shared: #3de099;
   --warn: #ffd23f;
   --bad: #ff5a6e;
@@ -24,7 +24,7 @@
   --knob-face: var(--raised); --knob-shadow: none; --needle: var(--text);
   --font: 'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --title: var(--font);
   --wave-bg: #0b0d10; --wave-ruler: #12141a; --wave-line: #ffffff; --wave-shared: #3de099;
-  --wave-deck1: #4fc2ff; --wave-deck2: #ff9e42; --wave-low1: #1a5cf2; --wave-low2: #eb521f; --wave-mid: #f5b34d; --wave-high: #f7f7ff;
+  --wave-deck1: #4fc2ff; --wave-deck2: #ff9e42; --wave-deck3: #b58cff; --wave-deck4: #ff7fbd; --wave-low1: #1a5cf2; --wave-low2: #eb521f; --wave-low3: #7346e0; --wave-low4: #cc2e7a; --wave-mid: #f5b34d; --wave-high: #f7f7ff;
   font: 13px/1.35 var(--font);
   font-variant-numeric: tabular-nums;
 }

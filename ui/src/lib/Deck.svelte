@@ -2,25 +2,36 @@
   import { act } from './act'
   import { app } from './app.svelte'
   import Art from './Art.svelte'
+  import Bpm from './Bpm.svelte'
+  import { drag } from './drag.svelte'
   import Fader from './Fader.svelte'
-  import { FRACTIONS, amount, clock, meterName } from './format'
-  import Knob from './Knob.svelte'
-  import { layout } from './layout.svelte'
+  import Fx from './Fx.svelte'
+  import { FX } from './fx'
+  import { FRACTIONS, amount, clock, meterName, sharedBeats } from './format'
+  import { layout, type Section } from './layout.svelte'
   import MeterPicker from './MeterPicker.svelte'
   import Overview from './Overview.svelte'
   import PlayCue from './PlayCue.svelte'
-  import type { Cue } from './types'
+  import type { Cue, DeckId, GridSection, Meter } from './types'
 
-  let { d }: { d: 0 | 1 } = $props()
+  let { d }: { d: DeckId } = $props()
+  const shows = (s: Section) => layout.shows(s)
+  const rows = $derived(layout.rows)
   const id = $derived(`deck${d + 1}`)
   const view = $derived(app.snap.decks[d])
   const c = $derived(view.controls)
   const t = $derived(view.track)
   const st = $derived(app.frame.decks[d])
+  const leads = $derived(app.frame.leader === d)
+  const waits = $derived(app.frame.next_leader === d)
   const color = $derived(`var(--deck${d + 1})`)
 
   // The section under the playhead decides what "beat" and "bar" mean here.
-  const section = $derived(t?.grid.sections.findLast((s) => s.start <= st.position + 0.01) ?? t?.grid.sections[0])
+  const sectionOf = (i: DeckId): GridSection | undefined => {
+    const all = app.snap.decks[i].track?.grid.sections
+    return all?.findLast((s) => s.start <= app.frame.decks[i].position + 0.01) ?? all?.[0]
+  }
+  const section = $derived(sectionOf(d))
   const rate = $derived(st.playing && st.rate > 0 ? st.rate : c.rate)
   const bpm = $derived(section ? section.bpm * rate : 0)
   const percent = $derived((rate - 1) * 100)
@@ -34,8 +45,14 @@
 
   const cue = (n: number): Cue | undefined => t?.cues.find((q) => typeof q.kind === 'object' && q.kind.hot === n)
   const syncName = $derived(c.sync.mode === 'ratio' ? `${c.sync.ratio.num}:${c.sync.ratio.den}` : c.sync.mode)
-  const beatLengths = [1 / 4, 1 / 3, 1 / 2, 3 / 4, 1, 1.5, 2, 4]
-  const fxLength = $derived(`${c.fx_length.unit}.${c.fx_length.count}`)
+  const leading = $derived.by((): Meter | undefined => {
+    const k = app.frame.clock
+    if (k.leads) return { beats: k.beats, unit: 4, grouping: [] }
+    return app.frame.leader === null || leads ? undefined : sectionOf(app.frame.leader as DeckId)?.meter
+  })
+  // How often the bars of this deck and the master start together.
+  const meet = $derived(c.sync.mode === 'bar' && section && leading ? sharedBeats(leading, section.meter, st.ratio) : 0)
+  const syncTitle = $derived(meet ? `Bars meet every ${meet} beats of the master` : 'Follow the master: same tempo, bars start together')
 </script>
 
 {#snippet units()}
@@ -45,18 +62,23 @@
   </div>
 {/snippet}
 
-<section class="deck" style:--accent={color} aria-label="Deck {d + 1}">
+{#snippet master()}
+  <button class={['master', { on: leads, waits }]} {@attach act(`${id}.leader`)} aria-pressed={leads}
+    title={leads ? 'Master: decks with Sync on follow this one' : waits ? 'Becomes the master when it plays. Press again to cancel.' : 'Make this the master deck. Decks with Sync on follow it.'}>Master</button>
+{/snippet}
+
+<section class={['deck', { taking: drag.track !== null, over: drag.over === d }]} style:--accent={color} aria-label="Deck {d + 1}" {...drag.target(d)}>
   <div class="head">
     <div class="num">{d + 1}</div>
     {#if t}<Art id={t.row.id} size={34} />{/if}
     <div class="title">
       <b title={t?.row.path}>{view.loading ? 'Loading…' : (t?.row.title ?? 'Empty deck')}</b>
-      <span>{t?.row.artist || (t ? ' ' : 'Double-click a track to load it')}</span>
+      <span>{t?.row.artist || (t ? ' ' : 'Drag a track here or double-click it')}</span>
     </div>
     <div class="fact"><b>{t ? clock(st.position, true) : '–'}</b><span>{t ? clock(st.position - t.duration) : ' '}</span></div>
     <div class="fact"><b>{t?.row.camelot ?? '–'}</b><span>{t?.row.key ?? ' '}</span></div>
     <div class="fact bpm">
-      <b>{bpm ? bpm.toFixed(1) : '–'}</b>
+      <b><Bpm track={t?.row.id} shown={bpm ? bpm.toFixed(1) : ''} own={section?.bpm} onset={(bpm) => app.grid(d, { op: 'bpm', bpm })} /></b>
       <span>{section ? (section.meter.unit === 8 ? '♪' : '♩') : ''} {percent >= 0 ? '+' : ''}{percent.toFixed(2)}%</span>
     </div>
     <div class="meterbox">
@@ -74,11 +96,11 @@
 
   <Overview {d} />
 
-  {#if layout.rows || layout.shows('tempo')}
+  {#if rows || shows('tempo')}
   <div class={['body', { short: layout.short }]}>
-    {#if layout.rows}
+    {#if rows}
     <div class="left">
-      {#if layout.shows('cues')}
+      {#if shows('cues')}
       <div class="pads">
         {#each Array.from({ length: 8 }, (_, i) => i) as n (n)}
           {const q = $derived(cue(n))}
@@ -92,7 +114,7 @@
       </div>
       {/if}
 
-      {#if layout.shows('loops')}
+      {#if shows('loops')}
       <div class="loops">
         {@render units()}
         {#each app.snap.settings.loop_buttons as n (n)}
@@ -114,23 +136,23 @@
         <button class={{ on: st.loop_active }} {@attach act(`${id}.loop.toggle`)} disabled={!t}>Loop</button>
       </div>
       {/if}
-      {#if layout.shows('jump') || layout.shows('grid')}
+      {#if shows('jump') || shows('grid')}
       <div class="loops">
-        {#if layout.shows('jump')}
-        {#if !layout.shows('loops')}{@render units()}{/if}
+        {#if shows('jump')}
+        {#if !shows('loops')}{@render units()}{/if}
         <span class="lbl">Jump</span>
         {#each [-4, -1, 1, 4] as n (n)}
           <button {@attach act(`${id}.jump.${unit}.${n}`)} disabled={!t} title="Jump {n} {unit}">{n > 0 ? `+${n}` : `−${-n}`}</button>
         {/each}
         <i></i>
         {/if}
-        {#if layout.shows('grid')}
+        {#if shows('grid')}
         <button class={{ on: gridTools }} onclick={() => (gridTools = !gridTools)} disabled={!section} aria-expanded={gridTools}>Edit grid</button>
         <button {@attach act(`${id}.grid.downbeat`)} disabled={!section} title="The beat you hear now is beat 1">This is beat 1</button>
         {/if}
       </div>
       {/if}
-      {#if gridTools && section && layout.shows('grid')}
+      {#if gridTools && section && shows('grid')}
         <div class="loops">
           <button onclick={() => app.grid(d, { op: 'shift', seconds: -0.005 })} title="5 ms earlier">◂ grid</button>
           <button onclick={() => app.grid(d, { op: 'shift', seconds: 0.005 })} title="5 ms later">grid ▸</button>
@@ -142,36 +164,25 @@
         </div>
       {/if}
 
-      {#if layout.shows('fx')}
-      <div class="fx">
-        <button class={{ on: c.fx_on }} {@attach act(`${id}.fx.on`)}>FX</button>
-        <select value={c.fx} onchange={(e) => app.press(`${id}.fx.kind.${e.currentTarget.value}`)} aria-label="Effect">
-          {#each ['echo', 'reverb', 'flanger', 'gate', 'filter'] as k (k)}<option value={k}>{k[0]!.toUpperCase() + k.slice(1)}</option>{/each}
-        </select>
-        <select value={fxLength} onchange={(e) => app.press(`${id}.fx.${e.currentTarget.value}`)} aria-label="Effect length" disabled={c.fx === 'reverb'}>
-          {#each beatLengths as n (n)}<option value="beats.{n}">{n === 1 / 3 ? '1/3 (triplet)' : n === 3 / 4 ? '3/4 (dotted)' : amount(n)} {n > 1 ? 'beats' : 'beat'}</option>{/each}
-          {#each [1, 2, 4] as n (n)}<option value="bars.{n}">{n} {n > 1 ? 'bars' : 'bar'}</option>{/each}
-        </select>
-        <Knob label="Amount" action="{id}.fx.wet" value={c.fx_wet} size={26} {color} />
-        <Knob label="Shape" action="{id}.fx.param" value={c.fx_param} size={26} {color} />
-      </div>
+      {#if shows('fx')}
+      {#each c.fx as _, u (u)}<Fx {d} unit={u} />{/each}
       {/if}
     </div>
     {/if}
 
-    {#if layout.shows('tempo')}
+    {#if shows('tempo')}
     <div class="right">
       <div class="tempo">
         <Fader label="Tempo (double-click: original)" action="{id}.pitch" value={c.pitch} horizontal={layout.short} center reset={0.5} {color} />
         <small>±{Math.round(c.pitch_range * 100)}%</small>
       </div>
       <div class="col">
-        <button class={{ on: c.sync.mode !== 'off' }} {@attach act(`${id}.sync`)}>Sync</button>
+        {@render master()}
+        <button class={{ on: c.sync.mode !== 'off' }} {@attach act(`${id}.sync`)} title={syncTitle}>Sync{meet ? ` ${meet}` : ''}</button>
         <select value={syncName} onchange={(e) => app.press(`${id}.sync.${e.currentTarget.value}`)} aria-label="Sync mode">
           <option value="off">Off</option><option value="beat">Beat</option><option value="bar">Bar</option>
           <option value="3:2">3:2</option><option value="2:3">2:3</option><option value="4:3">4:3</option><option value="3:4">3:4</option>
         </select>
-        <button class={{ on: app.frame.leader === d }} {@attach act(`${id}.leader`)} title="The other deck follows this one">Leader</button>
         <button class={{ on: c.keylock }} {@attach act(`${id}.keylock`)} title="Keep the key when the tempo changes">Key lock</button>
         <button class={{ on: c.quantise }} {@attach act(`${id}.quantise`)} title="Cues and loops snap to the beat">Snap</button>
         <div class="two">
@@ -186,19 +197,25 @@
 
   <div class="transport">
     <PlayCue {d} />
+    {#if !shows('tempo')}{@render master()}{/if}
     <!-- What is still running in a hidden section can be seen and stopped here. -->
-    {#if st.loop_active && !layout.shows('loops')}<button class="on" {@attach act(`${id}.loop.toggle`)} title="Leave the loop">Loop</button>{/if}
-    {#if c.fx_on && !layout.shows('fx')}<button class="on" {@attach act(`${id}.fx.on`)} title="Turn the effect off">FX</button>{/if}
-    {#if c.sync.mode !== 'off' && !layout.shows('tempo')}<button class="on" {@attach act(`${id}.sync`)} title="Turn sync off">Sync</button>{/if}
+    {#if st.loop_active && !shows('loops')}<button class="on" {@attach act(`${id}.loop.toggle`)} title="Leave the loop">Loop</button>{/if}
+    {#each c.fx as fx, u (u)}
+      {#if fx.on && !shows('fx')}<button class="on" {@attach act(`${id}.fx${u ? u + 1 : ''}.on`)} title="Turn the effect off">{FX[fx.kind as keyof typeof FX].name}</button>{/if}
+    {/each}
+    {#if c.sync.mode !== 'off' && !shows('tempo')}<button class="on" {@attach act(`${id}.sync`)} title={meet ? `${syncTitle}. Press to turn sync off.` : 'Turn sync off'}>Sync{meet ? ` ${meet}` : ''}</button>{/if}
   </div>
 </section>
 
 <style>
-  .deck { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 8px; background: var(--texture) var(--panel); min-width: 0; }
+  .deck { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 8px; background: var(--texture) var(--panel); min-width: 0; }
+  /* Disabled buttons and number fields would not let a dragged track through. */
+  .taking :global(*) { pointer-events: none; }
+  .over::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .deck :is(.body, .head) :is(button, select, input) { min-height: 24px; font-size: 12px; }
   /* In decks that are cut short, the title and the play button stay while the rest scrolls. */
   :global(.decks.cut) :is(.head, .transport) { position: sticky; background: var(--texture) var(--panel); }
-  :global(.decks.cut) .head { top: 0; z-index: 3; margin-top: -6px; padding-block: 6px 4px; }
+  :global(.decks.cut) .head { top: 32px; z-index: 3; margin-top: -6px; padding-block: 6px 4px; }
   :global(.decks.cut) .transport { bottom: 0; z-index: 2; margin-bottom: -8px; padding-block: 4px 8px; }
   .head { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .num { width: 26px; height: 26px; border-radius: 6px; display: grid; place-content: center; background: var(--accent); color: var(--on-accent); font-weight: 700; flex: none; }
@@ -208,7 +225,7 @@
   .title span, .fact span { color: var(--muted); font-size: 12px; min-height: 16px; }
   .fact { display: grid; text-align: right; min-width: 38px; white-space: pre; }
   .fact b { font-size: 16px; font-weight: 600; }
-  .bpm { min-width: 66px; }
+  .bpm { flex: none; width: 74px; grid-template-columns: minmax(0, 1fr); }
   .meterbox { position: relative; }
   .meterbox :global(.popover) { right: 0; top: calc(100% + 4px); }
   .deck .head .meterbtn { display: grid; min-width: 62px; line-height: 1.1; font-size: 15px; font-weight: 600; padding: 2px 8px; white-space: pre; }
@@ -232,8 +249,7 @@
   .seg button { border-radius: var(--radius) 0 0 var(--radius); padding: 2px 6px; }
   .seg button + button { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
   .seg .on { background: var(--pressed); color: var(--text); }
-  .fx { display: flex; gap: 6px; align-items: center; }
-  .fx select { flex: 0 1 auto; min-width: 0; }
+  .master.waits { border-color: var(--accent); border-style: dashed; }
   .right { display: flex; flex: none; gap: 6px; }
   .tempo { display: grid; grid-template-rows: 1fr auto; justify-items: center; color: var(--muted); }
   .col { display: grid; gap: 4px; align-content: start; width: 74px; }

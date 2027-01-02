@@ -6,7 +6,7 @@ mod tags;
 
 pub use mp3::rekordbox_lag;
 pub use pcm::{CHUNK_FRAMES, Loader, PcmTrack, load_progressive};
-pub use tags::{artwork, read_meta};
+pub use tags::{artwork, copy_tags, read_meta};
 
 use anyhow::{Context, Result, bail};
 use std::io::Cursor;
@@ -15,7 +15,7 @@ use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::TrackType;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 
 pub const EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "mp4", "flac", "wav", "wave", "aif", "aiff", "aifc", "ogg", "oga"];
 
@@ -41,12 +41,25 @@ pub struct AudioInfo {
 pub fn decode_bytes<B>(
     bytes: B,
     extension: Option<&str>,
-    mut sink: impl FnMut(AudioInfo, &[f32]) -> bool,
+    sink: impl FnMut(AudioInfo, &[f32]) -> bool,
 ) -> Result<u64>
 where
     B: AsRef<[u8]> + Send + Sync + 'static,
 {
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    decode(Box::new(Cursor::new(bytes)), extension, sink)
+}
+
+/// Like [`decode_bytes`], but reads the file bit by bit, for files too long for memory.
+pub fn decode_file(path: &Path, extension: Option<&str>, sink: impl FnMut(AudioInfo, &[f32]) -> bool) -> Result<u64> {
+    decode(Box::new(std::fs::File::open(path)?), extension, sink)
+}
+
+fn decode(
+    source: Box<dyn MediaSource>,
+    extension: Option<&str>,
+    mut sink: impl FnMut(AudioInfo, &[f32]) -> bool,
+) -> Result<u64> {
+    let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(e) = extension {
         hint.with_extension(e);

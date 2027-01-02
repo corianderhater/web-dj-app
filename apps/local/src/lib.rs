@@ -1,7 +1,7 @@
 //! The app: a window around the UI, and commands that pass everything on to the
 //! session. Runs on the desktop and on iOS.
 
-use session::{Event, GridEdit, Paths, Session, Settings, Snapshot, Table, TableFormat};
+use session::{Event, FolderEdit, GridEdit, Paths, PlaylistEdit, Session, Settings, Snapshot, Table, TableFormat, TagEdit};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -90,6 +90,11 @@ async fn set_track_meter(id: i64, meter: core_model::Meter, s: State<'_, Session
 }
 
 #[tauri::command]
+async fn set_track_bpm(id: i64, bpm: f64, s: State<'_, Session>) -> Reply<()> {
+    off_thread(&s, move |s| s.set_track_bpm(id, bpm).map_err(text)).await
+}
+
+#[tauri::command]
 fn rename_cue(deck: usize, n: u8, label: &str, s: State<Session>) {
     s.rename_cue(deck, n, label);
 }
@@ -104,6 +109,12 @@ async fn items(q: library::Query, s: State<'_, Session>) -> Reply<Vec<library::I
     off_thread(&s, move |s| s.library().items(&q).map_err(text)).await
 }
 
+/// Changes the order of a list. `lines` are playlist entries, or tracks in other lists.
+#[tauri::command]
+async fn move_in_list(view: library::View, tags: Vec<i64>, lines: Vec<i64>, to: library::Place, s: State<'_, Session>) -> Reply<()> {
+    off_thread(&s, move |s| s.library().move_in_list(&view, &tags, &lines, to).map_err(text)).await
+}
+
 #[tauri::command]
 async fn tags(s: State<'_, Session>) -> Reply<Vec<library::TagInfo>> {
     off_thread(&s, |s| s.library().tags().map_err(text)).await
@@ -114,28 +125,9 @@ async fn common_tags(tracks: Vec<i64>, s: State<'_, Session>) -> Reply<Vec<i64>>
     off_thread(&s, move |s| s.library().common_tags(&tracks).map_err(text)).await
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "snake_case", tag = "op")]
-enum TagEdit {
-    Create { name: String, tracks: Vec<i64> },
-    Rename { id: i64, name: String },
-    Delete { id: i64 },
-    Set { id: i64, tracks: Vec<i64>, on: bool },
-}
-
 #[tauri::command]
 async fn edit_tag(edit: TagEdit, s: State<'_, Session>) -> Reply<()> {
-    off_thread(&s, move |s| {
-        let l = s.library();
-        match edit {
-            TagEdit::Create { name, tracks } => l.create_tag(&name).and_then(|id| l.set_tag(id, &tracks, true)),
-            TagEdit::Rename { id, name } => l.rename_tag(id, &name),
-            TagEdit::Delete { id } => l.delete_tag(id),
-            TagEdit::Set { id, tracks, on } => l.set_tag(id, &tracks, on),
-        }
-        .map_err(text)
-    })
-    .await
+    off_thread(&s, move |s| s.edit_tag(edit).map_err(text)).await
 }
 
 #[tauri::command]
@@ -143,48 +135,9 @@ async fn playlists(s: State<'_, Session>) -> Reply<Vec<library::PlaylistInfo>> {
     off_thread(&s, |s| s.library().playlists().map_err(text)).await
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "snake_case", tag = "op")]
-enum PlaylistEdit {
-    Create { name: String, tracks: Vec<i64>, folder: Option<i64> },
-    Place { id: i64, folder: Option<i64> },
-    Rename { id: i64, name: String },
-    Delete { id: i64 },
-    Add { id: i64, tracks: Vec<i64> },
-    Remove { id: i64, entries: Vec<i64> },
-    Move { id: i64, entries: Vec<i64>, before: Option<i64> },
-}
-
 #[tauri::command]
 async fn edit_playlist(edit: PlaylistEdit, s: State<'_, Session>) -> Reply<Option<i64>> {
-    off_thread(&s, move |s| apply(s.library(), edit)).await
-}
-
-fn apply(l: &library::Library, edit: PlaylistEdit) -> Reply<Option<i64>> {
-    let mut made = None;
-    match edit {
-        PlaylistEdit::Create { name, tracks, folder } => l.create_playlist_with(&name, &tracks).and_then(|id| {
-            made = Some(id);
-            l.move_playlist(id, folder)
-        }),
-        PlaylistEdit::Place { id, folder } => l.move_playlist(id, folder),
-        PlaylistEdit::Rename { id, name } => l.rename_playlist(id, &name),
-        PlaylistEdit::Delete { id } => l.delete_playlist(id),
-        PlaylistEdit::Add { id, tracks } => l.add_to_playlist(id, &tracks),
-        PlaylistEdit::Remove { id, entries } => l.remove_from_playlist(id, &entries),
-        PlaylistEdit::Move { id, entries, before } => l.move_in_playlist(id, &entries, before),
-    }
-    .map_err(text)?;
-    Ok(made)
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "snake_case", tag = "op")]
-enum FolderEdit {
-    Create { name: String, folder: Option<i64> },
-    Rename { id: i64, name: String },
-    Delete { id: i64 },
-    Place { id: i64, folder: Option<i64> },
+    off_thread(&s, move |s| s.edit_playlist(edit).map_err(text)).await
 }
 
 #[tauri::command]
@@ -194,17 +147,7 @@ async fn playlist_folders(s: State<'_, Session>) -> Reply<Vec<library::PlaylistF
 
 #[tauri::command]
 async fn edit_playlist_folder(edit: FolderEdit, s: State<'_, Session>) -> Reply<()> {
-    off_thread(&s, move |s| {
-        let l = s.library();
-        match edit {
-            FolderEdit::Create { name, folder } => l.create_playlist_folder(&name, folder).map(drop),
-            FolderEdit::Rename { id, name } => l.rename_playlist_folder(id, &name),
-            FolderEdit::Delete { id } => l.delete_playlist_folder(id),
-            FolderEdit::Place { id, folder } => l.move_playlist_folder(id, folder),
-        }
-        .map_err(text)
-    })
-    .await
+    off_thread(&s, move |s| s.edit_playlist_folder(edit).map_err(text)).await
 }
 
 /// The folders on the disk below each of `paths`.
@@ -276,8 +219,18 @@ async fn soulseek_search(query: String, s: State<'_, Session>) -> Reply<()> {
 }
 
 #[tauri::command]
+async fn soulseek_folder(user: String, path: String, s: State<'_, Session>) -> Reply<Vec<session::Hit>> {
+    off_thread(&s, move |s| s.soulseek_folder(&user, &path).map_err(text)).await
+}
+
+#[tauri::command]
 async fn soulseek_download(user: String, path: String, size: u64, s: State<'_, Session>) -> Reply<()> {
     off_thread(&s, move |s| s.soulseek_download(&user, &path, size).map_err(text)).await
+}
+
+#[tauri::command]
+async fn get_ffmpeg(s: State<'_, Session>) -> Reply<()> {
+    off_thread(&s, |s| s.get_ffmpeg().map_err(text)).await
 }
 
 #[tauri::command]
@@ -492,10 +445,10 @@ pub fn run() {
         });
     let built = builder
         .invoke_handler(tauri::generate_handler![
-            connect, act, seek, load, preview, artwork, outlines, select, waveform, edit_grid, set_track_meter, rename_cue, query, items, playlists, edit_playlist, playlist_folders, edit_playlist_folder, subfolders,
+            connect, act, seek, load, preview, artwork, outlines, select, waveform, edit_grid, set_track_meter, set_track_bpm, rename_cue, query, items, playlists, edit_playlist, playlist_folders, edit_playlist_folder, subfolders,
             tags, common_tags, edit_tag, folders, pick_folder, add_folder, remove_folder, set_settings, audio_devices, calibration_tap, midi_learn, midi_import,
             export, export_folder, cancel_export, save_table, soulseek_connect, soulseek_disconnect, soulseek_search, soulseek_download, soulseek_retry,
-            soulseek_remove
+            soulseek_remove, soulseek_folder, get_ffmpeg, move_in_list
         ])
         .run(tauri::generate_context!());
     if let Err(e) = built {

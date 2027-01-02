@@ -38,6 +38,8 @@ impl AtomicF32 {
 pub(crate) struct DeckShared {
     pub position: AtomicF64,
     pub rate: AtomicF64,
+    /// Speed without pitch bend, also while stopped.
+    pub tempo: AtomicF64,
     pub pulse: AtomicF64,
     pub cue: AtomicF64,
     pub loop_start: AtomicF64,
@@ -55,6 +57,11 @@ pub(crate) struct DeckShared {
 pub struct Shared {
     pub(crate) decks: [DeckShared; DECKS],
     pub(crate) leader: AtomicU32,
+    pub(crate) next_leader: AtomicU32,
+    pub(crate) clock_bpm: AtomicF64,
+    pub(crate) clock_beat: AtomicF64,
+    pub(crate) clock_beats: AtomicU32,
+    pub(crate) clock_leads: AtomicBool,
     pub(crate) master_l: AtomicF32,
     pub(crate) master_r: AtomicF32,
     pub(crate) load: AtomicF32,
@@ -82,7 +89,28 @@ pub struct DeckState {
     pub ratio: Ratio,
 }
 
+/// The clock decks can follow instead of a master deck.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ClockState {
+    /// While a deck leads, the tempo of that deck.
+    pub bpm: f64,
+    /// Beats since the bar started.
+    pub beat: f64,
+    /// Beats in a bar.
+    pub beats: u32,
+    pub leads: bool,
+}
+
 impl Shared {
+    pub fn clock(&self) -> ClockState {
+        ClockState {
+            bpm: self.clock_bpm.get(),
+            beat: self.clock_beat.get(),
+            beats: self.clock_beats.load(Relaxed),
+            leads: self.clock_leads.load(Relaxed),
+        }
+    }
+
     /// Reading resets the peak meters, so only one place should poll this.
     pub fn deck(&self, i: usize) -> DeckState {
         let d = &self.decks[i];
@@ -116,6 +144,11 @@ impl Shared {
         self.decks[i].rate.get()
     }
 
+    /// Speed without pitch bend, also while stopped.
+    pub fn tempo(&self, i: usize) -> f64 {
+        self.decks[i].tempo.get()
+    }
+
     pub fn cue(&self, i: usize) -> f64 {
         self.decks[i].cue.get()
     }
@@ -132,6 +165,11 @@ impl Shared {
 
     pub fn leader(&self) -> Option<usize> {
         (self.leader.load(Relaxed) as usize).checked_sub(1)
+    }
+
+    /// A stopped deck that takes the lead as soon as it plays.
+    pub fn next_leader(&self) -> Option<usize> {
+        (self.next_leader.load(Relaxed) as usize).checked_sub(1)
     }
 
     pub fn master_peaks(&self) -> [f32; 2] {

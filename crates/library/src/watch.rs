@@ -1,15 +1,24 @@
 use anyhow::Result;
+#[cfg(not(target_os = "wasi"))]
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::PathBuf;
-use std::sync::mpsc;
-use std::time::Duration;
+#[cfg(not(target_os = "wasi"))]
+use std::{sync::mpsc, time::Duration};
 
 /// Calls back with a folder when something inside it changed and has settled.
 pub struct FolderWatcher {
+    #[cfg(not(target_os = "wasi"))]
     _watcher: RecommendedWatcher,
 }
 
 impl FolderWatcher {
+    /// Browsers do not say when files change. Folders are read again when they are opened.
+    #[cfg(target_os = "wasi")]
+    pub fn new(_: Vec<PathBuf>, _: impl Fn(PathBuf) + Send + 'static) -> Result<Self> {
+        Ok(Self {})
+    }
+
+    #[cfg(not(target_os = "wasi"))]
     pub fn new(folders: Vec<PathBuf>, on_change: impl Fn(PathBuf) + Send + 'static) -> Result<Self> {
         let (tx, rx) = mpsc::channel::<PathBuf>();
         let mut watcher = notify::recommended_watcher(move |e: notify::Result<notify::Event>| {

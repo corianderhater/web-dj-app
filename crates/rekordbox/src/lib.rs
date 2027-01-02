@@ -6,6 +6,7 @@ mod pdb;
 pub mod sqlcipher;
 
 pub use anlz::{AnlzData, read_anlz};
+pub use onelib::open_database;
 
 use anyhow::{Result, bail};
 use core_model::Key;
@@ -108,7 +109,31 @@ pub struct Device {
     pub has_library: bool,
 }
 
+/// The folders that the user has opened in the browser.
+#[cfg(target_os = "wasi")]
+pub fn find_devices() -> Vec<Device> {
+    let sticks = std::fs::read_dir("/sticks").into_iter().flatten().flatten();
+    sticks
+        .map(|e| {
+            let root = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            Device {
+                id: format!("web-{name}"),
+                has_library: pdb_path(&root).exists() || onelib_path(&root).exists(),
+                root,
+                name,
+                // Browsers tell neither the format nor the size.
+                file_system: String::new(),
+                free: 0,
+                total: 0,
+                removable: true,
+            }
+        })
+        .collect()
+}
+
 /// Mounted volumes that are removable or hold a Rekordbox library.
+#[cfg(not(target_os = "wasi"))]
 pub fn find_devices() -> Vec<Device> {
     let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else { return vec![] };
     disks
@@ -131,13 +156,21 @@ pub fn find_devices() -> Vec<Device> {
         .collect()
 }
 
+#[cfg(not(target_os = "wasi"))]
 /// Cloud drives pose as USB sticks. Playlists and recordings do not belong there, and
 /// asking them for files every few seconds would keep them busy.
 fn is_cloud_drive(volume: &str) -> bool {
     ["pcloud", "google drive", "onedrive", "dropbox", "icloud"].iter().any(|n| volume.to_lowercase().starts_with(n))
 }
 
+/// Browsers do not tell how much room a disk has.
+#[cfg(target_os = "wasi")]
+pub fn free_space(_: &Path) -> Option<u64> {
+    None
+}
+
 /// Free bytes on the disk that holds `path`.
+#[cfg(not(target_os = "wasi"))]
 pub fn free_space(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     let best = disks.iter().filter(|d| path.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());

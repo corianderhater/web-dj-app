@@ -1,7 +1,8 @@
-use crate::command::{Command, EqBand, SyncMode};
+use crate::clock::Clock;
+use crate::command::{Command, EqBand, Side, SyncMode};
 use crate::deck::Deck;
-use crate::dsp::{Eq, KnobFilter, Limiter, Smooth};
-use crate::fx::{Fx, Timing};
+use crate::dsp::{Eq, KnobFilter, Limiter, NoDenormals, Smooth};
+use crate::fx::{FX_PARAMS, FX_UNITS, Fx, Timing};
 use crate::shared::Shared;
 use crate::{BLOCK, DECKS};
 use core_model::{CompiledGrid, Ratio};
@@ -12,6 +13,8 @@ use std::sync::{Arc, Mutex};
 
 /// Longest headphone delay, in seconds.
 pub const MAX_CUE_DELAY: f32 = 1.0;
+/// An empty deck is skipped after this many silent seconds: longer than any echo waits.
+const REST: f32 = 7.0;
 
 struct Channel {
     deck: Deck,
@@ -20,10 +23,13 @@ struct Channel {
     user_trim: f32,
     eq: Eq,
     filter: KnobFilter,
-    fx: Fx,
+    fx: [Fx; FX_UNITS],
     fader: Smooth,
+    side: Side,
     cross: Smooth,
     pfl: Smooth,
+    /// Frames since anything was heard from this channel without a track.
+    quiet: usize,
 }
 
 /// Things that must be freed, which the audio thread may not do itself.
@@ -42,6 +48,7 @@ pub struct Engine {
     channels: [Channel; DECKS],
     leader: Option<usize>,
     wanted_leader: Option<usize>,
+    clock: Clock,
     crossfader: f32,
     cut: bool,
     master: Smooth,
@@ -78,7 +85,7 @@ impl EngineHandle {
 }
 
 pub fn new_engine(sample_rate: u32) -> (Engine, EngineHandle) {
-    let (tx, rx) = RingBuffer::new(1024);
+    let (tx, rx) = RingBuffer::new(4096);
     let (gtx, grx) = RingBuffer::new(1024);
     let shared = Arc::new(Shared::default());
     let mut e = Engine {
@@ -89,6 +96,7 @@ pub fn new_engine(sample_rate: u32) -> (Engine, EngineHandle) {
         channels: std::array::from_fn(|_| Channel::new(sample_rate as f32)),
         leader: None,
         wanted_leader: None,
+        clock: Clock::new(),
         crossfader: 0.0,
         cut: false,
         master: Smooth::new(0.8, sample_rate as f32),
@@ -101,7 +109,11 @@ pub fn new_engine(sample_rate: u32) -> (Engine, EngineHandle) {
         cue_delay: 0,
         record: None,
     };
+    for (i, ch) in e.channels.iter_mut().enumerate() {
+        ch.side = Side::usual(i);
+    }
     e.update_crossfader();
+    e.publish();
     (e, EngineHandle { commands: Mutex::new(tx), garbage: Mutex::new(grx), shared })
 }
 
@@ -114,10 +126,12 @@ impl Channel {
             user_trim: 1.0,
             eq: Eq::new(sr),
             filter: KnobFilter::new(sr),
-            fx: Fx::new(sr),
+            fx: std::array::from_fn(|_| Fx::new(sr)),
             fader: Smooth::new(1.0, sr),
+            side: Side::Thru,
             cross: Smooth::new(1.0, sr),
             pfl: Smooth::new(0.0, sr),
+            quiet: (sr * REST) as usize,
         }
     }
 }
@@ -145,8 +159,13 @@ impl Engine {
             }
             ch.filter.knob = again(&old.filter.knob);
             (ch.fader, ch.cross, ch.pfl) = (again(&old.fader), again(&old.cross), again(&old.pfl));
-            (ch.fx.kind, ch.fx.beats, ch.fx.param) = (old.fx.kind, old.fx.beats, old.fx.param);
-            ch.fx.wet = again(&old.fx.wet);
+            ch.side = old.side;
+            for (fx, old) in ch.fx.iter_mut().zip(&old.fx) {
+                fx.select(old.chosen());
+                fx.beats = old.beats;
+                fx.params = std::array::from_fn(|i| again(&old.params[i]));
+                fx.wet = again(&old.wet);
+            }
             let d = old.deck;
             ch.deck.pos = d.pos;
             ch.deck.cue = d.cue;
@@ -171,6 +190,7 @@ impl Engine {
     /// Renders the next `master.len()` frames of the main and headphone mixes.
     pub fn render(&mut self, master: &mut [[f32; 2]], cue: &mut [[f32; 2]]) {
         debug_assert_eq!(master.len(), cue.len());
+        let _mode = NoDenormals::new();
         while let Ok(c) = self.commands.pop() {
             self.apply(c);
         }
@@ -191,24 +211,33 @@ impl Engine {
             let mut buf = [[0.0f32; 2]; BLOCK];
             let buf = &mut buf[..n];
             let ch = &mut self.channels[i];
+            if ch.deck.track.is_none() && ch.quiet as f64 >= self.sample_rate * REST as f64 {
+                self.shared.decks[i].gain.set(ch.fader.target * ch.fader.target * ch.cross.target);
+                continue;
+            }
             let timing = {
                 let d = &ch.deck;
                 if d.grid.is_empty() {
-                    Timing { pulse: 0.0, step: 2.0 / self.sample_rate }
+                    Timing { pulse: 0.0, total: 0.0, bar: 4.0, step: 2.0 / self.sample_rate, playing: d.playing }
                 } else {
                     let p = d.pulse();
                     let bpm = d.grid.bpm_at(d.seconds());
                     let speed = if d.playing { d.rate.abs().max(0.05) } else { d.base_rate() };
-                    Timing { pulse: p - d.grid.downbeat_before(p), step: bpm / 60.0 * speed / self.sample_rate }
+                    let (at, pulse) = (d.grid.bar_pos(p), p - d.grid.downbeat_before(p));
+                    let bar = at.beats as f64;
+                    let step = bpm / 60.0 * speed / self.sample_rate;
+                    Timing { pulse, total: at.bar as f64 * bar + pulse, bar, step, playing: d.playing }
                 }
             };
             ch.deck.render(buf);
-            ch.filter.update(ch.fx.filter_offset(timing));
+            ch.filter.update();
             for x in buf.iter_mut() {
                 let g = ch.trim.next();
                 *x = ch.filter.run(ch.eq.run([x[0] * g, x[1] * g]));
             }
-            ch.fx.run(buf, timing);
+            for fx in &mut ch.fx {
+                fx.run(buf, timing);
+            }
             let mut peak = 0.0f32;
             for (k, x) in buf.iter().enumerate() {
                 let (f, c, p) = (ch.fader.next(), ch.cross.next(), ch.pfl.next());
@@ -220,6 +249,7 @@ impl Engine {
                 }
                 peak = peak.max(x[0].abs()).max(x[1].abs());
             }
+            ch.quiet = if ch.deck.track.is_none() && peak < 1e-5 { ch.quiet + n } else { 0 };
             self.shared.decks[i].level.raise(peak);
             self.shared.decks[i].gain.set(ch.fader.target * ch.fader.target * ch.cross.target);
         }
@@ -236,6 +266,7 @@ impl Engine {
             *c = self.cue_line[(self.cue_at + len - self.cue_delay) % len];
             self.cue_at = (self.cue_at + 1) % len;
         }
+        self.clock.advance(n as f64 / self.sample_rate);
         self.shared.master_l.raise(pl);
         self.shared.master_r.raise(pr);
         if let Some(tap) = &mut self.record {
@@ -247,46 +278,122 @@ impl Engine {
         }
     }
 
-    /// The leader is the deck the DJ chose, or else the one that is playing.
+    /// The leader is the deck the DJ chose, or else the one that is playing. A choice
+    /// holds until that deck stops: when it plays again, the deck that took over is the
+    /// one being heard, and its tempo must not move. The clock leads until it is switched
+    /// off or a chosen deck takes over.
     fn pick_leader(&mut self) {
         let usable = |i: usize| {
             let d = &self.channels[i].deck;
             d.playing && !d.grid.is_empty()
         };
-        let next = self
-            .wanted_leader
-            .filter(|&i| usable(i))
+        let follows = |i: usize| self.channels[i].deck.sync_rate.is_some();
+        // A synced deck that just started first finds its place, then leads. Otherwise
+        // the decks that are already heard would have to jump to it.
+        let settled = |i: usize| {
+            let d = &self.channels[i].deck;
+            let reference = self.leader.filter(|&l| l != i && usable(l)).map(|l| &self.channels[l].deck);
+            let steady = self.clock.leads || reference.is_some_and(|l| !l.touched && l.phase_valid());
+            !(d.want_align && follows(i) && d.phase_valid() && steady)
+        };
+        let chosen = self.wanted_leader.filter(|&i| usable(i) && settled(i));
+        if self.clock.leads && chosen.is_none() {
+            return;
+        }
+        self.clock.leads = false;
+        let next = chosen
             .or(self.leader.filter(|&i| usable(i)))
+            // A deck that followed goes on at the same tempo, so nothing changes.
+            .or((0..DECKS).find(|&i| usable(i) && follows(i)))
             .or((0..DECKS).find(|&i| usable(i)))
+            .or(self.wanted_leader)
             .or(self.leader);
+        if chosen.is_some() {
+            self.wanted_leader = None;
+        }
         if next != self.leader {
             if let Some(i) = next {
                 // A follower that takes over keeps the tempo it had.
                 let d = &mut self.channels[i].deck;
-                if let Some(r) = d.sync_rate.take() {
+                let (offset, ratio) = (d.offset, d.ratio.value());
+                let followed = d.sync_rate.take();
+                d.ratio = Ratio::new(1, 1);
+                if let Some(r) = followed {
                     d.user_rate = r;
                 }
                 d.trim = 0.0;
                 d.offset = 0.0;
+                let aligned = followed.is_some() && !d.want_align;
+                for (j, ch) in self.channels.iter_mut().enumerate().filter(|(j, _)| *j != i) {
+                    let d = &mut ch.deck;
+                    if !aligned {
+                        // The new leader runs on its own: line up with it at once.
+                        d.want_align = d.sync != SyncMode::Off;
+                    } else {
+                        // Where the DJ placed the decks by ear is kept, seen from the new leader.
+                        let r = if Some(j) == self.leader { 1.0 } else { d.ratio.value() };
+                        d.offset -= offset * r / ratio;
+                    }
+                }
             }
             self.leader = next;
         }
     }
 
+    /// The clock takes over at the tempo and on the beat of the deck that led.
+    fn clock_leads(&mut self) {
+        self.clock.leads = true;
+        self.leader = None;
+        self.wanted_leader = None;
+    }
+
+    /// Nobody hears the clock. So with no deck in time with it yet, the clock goes to the
+    /// first one that starts, instead of making that track jump.
+    fn fit_clock(&mut self) {
+        let synced = |d: &Deck| d.playing && d.sync != SyncMode::Off && d.phase_valid();
+        if self.channels.iter().any(|c| synced(&c.deck) && !c.deck.want_align) {
+            return;
+        }
+        let Some(ch) = self.channels.iter_mut().find(|c| synced(&c.deck)) else { return };
+        let d = &mut ch.deck;
+        let r = follow_ratio(d.sync, self.clock.bpm, d.grid.bpm_at(d.seconds()));
+        let p = d.pulse();
+        self.clock.fit(p - d.grid.downbeat_before(p), d.grid.bar_pos(p).beats, r.num as u32, r.den as u32);
+        (d.want_align, d.offset, d.trim) = (false, 0.0, 0.0);
+    }
+
+    /// Pulse, tempo and last downbeat of the clock or the master deck, and whether it is
+    /// steady enough to line up with.
+    fn reference(&mut self) -> Option<(f64, f64, f64, bool)> {
+        if self.clock.leads {
+            self.fit_clock();
+            return Some((self.clock.pulse, self.clock.bpm, self.clock.downbeat(), true));
+        }
+        let l = self.leader?;
+        if self.channels[l].deck.playing {
+            // The others line up with the leader. Left standing, this would make it jump
+            // when it hands over.
+            self.channels[l].deck.want_align = false;
+        }
+        let d = &self.channels[l].deck;
+        if d.grid.is_empty() {
+            return None;
+        }
+        let (p, bpm) = (d.pulse(), d.grid.bpm_at(d.seconds()));
+        let down = d.grid.downbeat_before(p);
+        // A leader being scratched is no tempo reference; followers hold theirs.
+        let ok = d.playing && !d.touched && d.phase_valid();
+        self.clock.bpm = bpm * d.base_rate();
+        if ok {
+            self.clock.follow(p, down, d.grid.bar_pos(p).beats);
+        }
+        Some((p, bpm * d.base_rate() * (1.0 + d.nudge), down, ok))
+    }
+
     fn sync(&mut self) {
-        let Some(l) = self.leader else { return };
-        let (lead_pulse, lead_bpm, lead_down, lead_ok) = {
-            let d = &self.channels[l].deck;
-            if d.grid.is_empty() {
-                return;
-            }
-            let p = d.pulse();
-            // A leader being scratched is no tempo reference; followers hold theirs.
-            let ok = d.playing && !d.touched && d.phase_valid();
-            let rate = d.base_rate() * (1.0 + d.nudge);
-            (p, d.grid.bpm_at(d.seconds()) * rate, d.grid.downbeat_before(p), ok)
-        };
-        for i in (0..DECKS).filter(|&i| i != l) {
+        let Some((lead_pulse, lead_bpm, lead_down, lead_ok)) = self.reference() else { return };
+        let leader = self.leader;
+        for i in (0..DECKS).filter(|&i| Some(i) != leader) {
             let d = &mut self.channels[i].deck;
             if d.sync == SyncMode::Off || d.grid.is_empty() {
                 d.sync_rate = None;
@@ -294,10 +401,7 @@ impl Engine {
                 continue;
             }
             let own = d.grid.bpm_at(d.seconds());
-            d.ratio = match d.sync {
-                SyncMode::Ratio { ratio } => ratio,
-                _ => octave_ratio(lead_bpm, own),
-            };
+            d.ratio = follow_ratio(d.sync, lead_bpm, own);
             let r = d.ratio.value();
             d.sync_rate = Some((lead_bpm * r / own).clamp(0.2, 4.0));
             if !d.playing || !lead_ok || !d.phase_valid() {
@@ -355,12 +459,17 @@ impl Engine {
         let (a, b) = if self.cut {
             (((1.0 - x) * 12.0).min(1.0), ((1.0 + x) * 12.0).min(1.0))
         } else {
-            // Both decks at full level in the middle, constant power towards the ends.
+            // Both sides at full level in the middle, constant power towards the ends.
             let side = |v: f32| (v.min(1.0) * std::f32::consts::FRAC_PI_2).sin();
             (side(1.0 - x), side(1.0 + x))
         };
-        self.channels[0].cross.target = a;
-        self.channels[1].cross.target = b;
+        for ch in &mut self.channels {
+            ch.cross.target = match ch.side {
+                Side::A => a,
+                Side::Thru => 1.0,
+                Side::B => b,
+            };
+        }
     }
 
     fn discard(&mut self, g: Garbage) {
@@ -378,17 +487,26 @@ impl Engine {
                 self.channels[decks($i)].deck
             };
         }
+        macro_rules! fx {
+            ($i:expr, $u:expr) => {
+                self.channels[decks($i)].fx[$u.min(FX_UNITS - 1)]
+            };
+        }
         match c {
             Load { deck, track, grid, auto_gain } => {
                 let ch = &mut self.channels[decks(deck)];
                 let (t, g) = ch.deck.load(Some(track), grid);
                 ch.auto_gain = auto_gain;
+                ch.fx.iter_mut().for_each(|fx| fx.forget_roll());
                 ch.trim.target = ch.user_trim * auto_gain;
                 self.discard(Garbage::Track(t, g));
             }
             Unload(i) => {
                 let grid = deck!(i).grid.clone();
                 let (t, g) = deck!(i).load(None, grid);
+                // An empty deck neither leads nor waits to.
+                self.leader = self.leader.filter(|&l| l != decks(i));
+                self.wanted_leader = self.wanted_leader.filter(|&l| l != decks(i));
                 self.discard(Garbage::Track(t, g));
             }
             SetGrid(i, g) => {
@@ -457,7 +575,17 @@ impl Engine {
                 d.offset = 0.0;
                 d.want_align = mode != SyncMode::Off && !leads;
             }
-            Leader(i) => self.wanted_leader = Some(decks(i)),
+            Leader(i) => {
+                let i = decks(i);
+                let waits = self.wanted_leader == Some(i) && self.leader != Some(i);
+                self.wanted_leader = (!waits).then_some(i);
+            }
+            ClockLeader(true) => self.clock_leads(),
+            ClockLeader(false) => self.clock.leads = false,
+            ClockBpm(bpm) => {
+                self.clock_leads();
+                self.clock.bpm = bpm.clamp(20.0, 600.0);
+            }
             AutoGain(i, g) => {
                 let ch = &mut self.channels[decks(i)];
                 ch.auto_gain = g.clamp(0.0, 4.0);
@@ -479,10 +607,14 @@ impl Engine {
             Filter(i, k) => self.channels[decks(i)].filter.knob.target = k.clamp(-1.0, 1.0),
             Fader(i, f) => self.channels[decks(i)].fader.target = f.clamp(0.0, 1.0),
             Pfl(i, on) => self.channels[decks(i)].pfl.target = if on { 1.0 } else { 0.0 },
-            Fx { deck, kind } => self.channels[decks(deck)].fx.select(kind),
-            FxBeats(i, b) => self.channels[decks(i)].fx.beats = b.clamp(1.0 / 32.0, 64.0),
-            FxWet(i, w) => self.channels[decks(i)].fx.wet.target = w.clamp(0.0, 1.0),
-            FxParam(i, p) => self.channels[decks(i)].fx.param = p.clamp(0.0, 1.0),
+            Fx(i, u, kind) => fx!(i, u).select(kind),
+            FxBeats(i, u, b) => fx!(i, u).beats = b.clamp(1.0 / 32.0, 256.0),
+            FxWet(i, u, w) => fx!(i, u).wet.target = w.clamp(0.0, 1.0),
+            FxParam(i, u, k, p) => fx!(i, u).params[k.min(FX_PARAMS - 1)].target = p.clamp(0.0, 1.0),
+            Side(i, side) => {
+                self.channels[decks(i)].side = side;
+                self.update_crossfader();
+            }
             Crossfader(x) => {
                 self.crossfader = x;
                 self.update_crossfader();
@@ -511,6 +643,7 @@ impl Engine {
             let sr = d.sr();
             s.position.set(d.pos / sr);
             s.rate.set(if d.playing || d.touched { d.rate } else { 0.0 });
+            s.tempo.set(d.base_rate());
             s.pulse.set(d.pulse());
             s.cue.set(d.cue / sr);
             s.playing.store(d.playing, Relaxed);
@@ -519,7 +652,20 @@ impl Engine {
             s.loop_active.store(d.lp.active, Relaxed);
             s.ratio.store((d.ratio.num as u32) << 16 | d.ratio.den as u32, Relaxed);
         }
-        self.shared.leader.store(self.leader.map_or(0, |i| i as u32 + 1), Relaxed);
+        self.shared.clock_bpm.set(self.clock.bpm);
+        self.shared.clock_beat.set(self.clock.beat());
+        self.shared.clock_beats.store(self.clock.beats, Relaxed);
+        self.shared.clock_leads.store(self.clock.leads, Relaxed);
+        let number = |d: Option<usize>| d.map_or(0, |i| i as u32 + 1);
+        self.shared.leader.store(number(self.leader), Relaxed);
+        self.shared.next_leader.store(number(self.wanted_leader.filter(|_| self.wanted_leader != self.leader)), Relaxed);
+    }
+}
+
+fn follow_ratio(sync: SyncMode, lead: f64, own: f64) -> Ratio {
+    match sync {
+        SyncMode::Ratio { ratio } => ratio,
+        _ => octave_ratio(lead, own),
     }
 }
 

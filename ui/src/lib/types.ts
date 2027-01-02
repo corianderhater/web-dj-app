@@ -11,7 +11,11 @@ export interface TrackRow {
   duration: number; bpm: number | null; meter: string | null; key: string | null; camelot: string | null
   analysed: boolean; check_meter: boolean; missing: boolean; source: string | null
   tags: number[]; entry: number | null
+  /** Place in the list, counted from 1, whatever the list is sorted by. */
+  number: number
 }
+/** Where to put lines of a list: beside another line, or at a number. */
+export type Place = { before: number } | { after: number } | { number: number }
 export type View = { kind: 'all' } | { kind: 'folder'; path: string } | { kind: 'device'; key: string } | { kind: 'playlist'; id: number }
 export interface Page { total: number; rows: TrackRow[] }
 /** A line of a list: track id, and entry id if the list is a playlist. */
@@ -23,20 +27,26 @@ export interface PlaylistFolder { id: number; name: string; parent: number | nul
 export interface Ratio { num: number; den: number }
 export type SyncMode = { mode: 'off' } | { mode: 'beat' } | { mode: 'bar' } | { mode: 'ratio'; ratio: Ratio }
 export type Length = { unit: 'beats' | 'bars'; count: number }
-export type FxKind = 'none' | 'echo' | 'reverb' | 'flanger' | 'gate' | 'filter'
+export type FxKind = 'none' | 'echo' | 'reverb' | 'flanger' | 'gate' | 'filter' | 'phaser' | 'chorus' | 'roll' | 'drive' | 'crush'
+export interface FxUnit { kind: FxKind; on: boolean; length: Length; wet: number; params: number[]; defaults: [number, number[]] }
+export type Side = 'a' | 'thru' | 'b'
+/** Decks are counted from 0 here and from 1 on screen and in actions. */
+/** All decks there can be. `DECKS` in crates/engine has the same number. */
+export type DeckId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+export type PerDeck<T> = Record<DeckId, T> & T[]
 
 export interface Controls {
   trim: number; low: number; mid: number; high: number; filter: number; fader: number
   pitch: number; rate: number; pitch_range: number
   keylock: boolean; quantise: boolean; pfl: boolean; sync: SyncMode
-  fx: FxKind; fx_on: boolean; fx_length: Length; fx_wet: number; fx_param: number
+  fx: FxUnit[]
 }
 export interface Loaded {
   row: TrackRow; duration: number; grid: Grid; source: 'analysed' | 'rekordbox' | 'user'
   check_meter: boolean; drifting: boolean; cues: Cue[]; can_undo: boolean; analysing: boolean; columns: number
 }
 export interface DeckView { loading: boolean; serial: number; controls: Controls; track: Loaded | null }
-export interface MixerView { crossfader: number; master: number; cue_mix: number; cue_level: number }
+export interface MixerView { crossfader: number; sides: PerDeck<Side>; master: number; cue_mix: number; cue_level: number }
 
 export type CueOutput = { kind: 'off' } | { kind: 'channels34' } | { kind: 'device'; id: string }
 export interface OutputConfig { main: string | null; cue: CueOutput; buffer: number }
@@ -50,7 +60,7 @@ export interface Settings {
   min_bpm: number; max_bpm: number; rekordbox_mp3_offset_ms: number; soulseek: SoulseekSettings
 }
 export interface SoulseekSettings {
-  username: string; saved: boolean; folder: string | null; by_day: boolean; share: string[]; port: number; at_start: boolean; server: string
+  username: string; saved: boolean; folder: string | null; by_day: boolean; day_prefix: string; convert: 'mp3' | 'aiff' | null; share: string[]; port: number; at_start: boolean; server: string
 }
 export interface Hit {
   user: string; path: string; name: string; folder: string; size: number; format: string
@@ -59,9 +69,10 @@ export interface Hit {
 }
 export interface Download {
   id: number; user: string; path: string; name: string; size: number; received: number; speed: number; place: number | null
-  state: 'waiting' | 'queued' | 'loading' | 'saving' | 'done' | 'failed'; error: string | null; track: number | null
+  state: 'waiting' | 'queued' | 'loading' | 'converting' | 'saving' | 'done' | 'failed'; error: string | null; note: string | null; track: number | null
 }
-export interface Soulseek { state: 'off' | 'connecting' | 'on' | 'waiting'; error: string | null; downloads: Download[] }
+export interface Soulseek { state: 'off' | 'connecting' | 'on' | 'waiting'; error: string | null; downloads: Download[]; ffmpeg: Ffmpeg }
+export type Ffmpeg = { state: 'unknown' | 'missing' | 'ready' } | { state: 'loading'; percent: number }
 export interface AudioDevice { id: string; name: string; channels: number; sample_rate: number; is_default: boolean }
 export interface Device { id: string; root: string; name: string; file_system: string; free: number; total: number; removable: boolean; has_library: boolean }
 export interface Recording { paused: boolean; file: string | null; bytes: number; free: number | null; tracks: number }
@@ -77,10 +88,12 @@ export interface DeckState {
   position: number; rate: number; pulse: number; cue: number; playing: boolean
   loop_start: number; loop_end: number; loop_active: boolean; level: number; gain: number; ratio: Ratio
 }
-export interface Frame { decks: [DeckState, DeckState]; leader: number | null; master: [number, number]; load: number; latency_ms: number; recorded: number | null }
+/** While a deck is the master, the clock shows that deck's tempo and beat. */
+export interface Clock { bpm: number; beat: number; beats: number; leads: boolean }
+export interface Frame { decks: PerDeck<DeckState>; leader: number | null; next_leader: number | null; clock: Clock; master: [number, number]; load: number; latency_ms: number; recorded: number | null }
 
 export interface Snapshot {
-  decks: [DeckView, DeckView]; mixer: MixerView; settings: Settings; output: OutputView; devices: Device[]
+  decks: PerDeck<DeckView>; mixer: MixerView; settings: Settings; output: OutputView; devices: Device[]
   recording: Recording | null; mix: Mix | null; midi: MidiPort[]; folders: string[]; waiting: number; default_record_dir: string
   default_download_dir: string; soulseek: Soulseek
 }
@@ -96,6 +109,7 @@ export type Event =
   | { type: 'output'; output: OutputView }
   | { type: 'settings'; settings: Settings }
   | { type: 'recording'; recording: Recording | null }
+  | { type: 'recorded'; files: string[] }
   | { type: 'mix'; mix: Mix }
   | { type: 'midi'; ports: MidiPort[] }
   | { type: 'learned'; action: string; control: string }

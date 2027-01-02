@@ -2,16 +2,18 @@
   import { onMount, untrack } from 'svelte'
   import { app } from './app.svelte'
   import Art from './Art.svelte'
+  import Bpm from './Bpm.svelte'
+  import { drag } from './drag.svelte'
   import { base, clock, fullName, tagColor } from './format'
-  import { layout } from './layout.svelte'
+  import { DECKS, layout } from './layout.svelte'
   import MeterPicker from './MeterPicker.svelte'
   import { preview } from './preview.svelte'
   import PlayIcon from './PlayIcon.svelte'
   import Soulseek from './Soulseek.svelte'
   import Splitter from './Splitter.svelte'
-  import { ios } from './device'
+  import { ios, web } from './device'
   import Strip from './Strip.svelte'
-  import type { Item, Page, PlaylistFolder, PlaylistInfo, TagInfo, TrackRow, View } from './types'
+  import type { Item, Page, Place, PlaylistFolder, PlaylistInfo, TagInfo, TrackRow, View } from './types'
 
   let { onexport }: { onexport: (root: string) => void } = $props()
 
@@ -22,7 +24,7 @@
   /** How far each level of a tree is moved in. */
   const STEP = 14
   const columns = [
-    { key: 'title', name: 'Title' }, { key: 'artist', name: 'Artist' }, { key: 'album', name: 'Album' }, { key: 'bpm', name: 'BPM' },
+    { key: 'number', name: '#' }, { key: 'title', name: 'Title' }, { key: 'artist', name: 'Artist' }, { key: 'album', name: 'Album' }, { key: 'bpm', name: 'BPM' },
     { key: 'meter', name: 'Meter' }, { key: 'key', name: 'Key' }, { key: 'duration', name: 'Time' }, { key: 'genre', name: 'Genre' },
   ]
 
@@ -48,7 +50,8 @@
   const section = $derived<Section>(online ? 'soulseek' : listed)
   let query = $state('')
   let text = $state('')
-  let sort = $state('')
+  /** By number: the order the user gave the list. */
+  let sort = $state('number')
   let descending = $state(false)
   let folders = $state.raw<string[]>([])
   let lists = $state.raw<PlaylistInfo[]>([])
@@ -79,6 +82,8 @@
   let over = $state('')
   /** Dragged tracks would land in front of this line. */
   let slot = $state(-1)
+  /** The line whose number is being typed. */
+  let numbering = $state<{ line: number; was: number; text: string } | null>(null)
   let meterFor = $state<{ x: number; y: number; row: TrackRow } | null>(null)
   let naming = $state<{ what: Named; id: number | null; name: string; tracks: number[]; folder: number | null } | null>(null)
   let sidebar = $state(Number(localStorage.getItem('sidebar')) || SIDEBAR)
@@ -98,7 +103,7 @@
   const own = $derived(lists.filter((l) => !l.device))
   const current = $derived(view.kind === 'playlist' ? lists.find((l) => l.id === (view as { id: number }).id) : undefined)
   const editable = $derived(!!current && !current.device)
-  const movable = $derived(editable && !text && !sort && !filter.length)
+  const movable = $derived(sort === 'number')
 
   /** Asks for the pages on screen, two at a time: a drag of the scroll bar passes hundreds. */
   function fill() {
@@ -276,19 +281,33 @@
   function autoload(r: TrackRow) {
     if (listening) return void preview.play(r.id)
     const f = app.frame.decks
-    const free = [0, 1].find((d) => !app.snap.decks[d as 0 | 1].track) ?? [0, 1].find((d) => !f[d as 0 | 1].playing)
-    if (free === undefined) app.toast('Both decks are playing. Stop one before loading.')
+    // Those in front come first.
+    const all = [...layout.open, ...layout.decks]
+    const free = all.find((d) => !app.snap.decks[d].track && !app.snap.decks[d].loading) ?? all.find((d) => !f[d].playing)
+    if (free === undefined) app.toast('All decks are playing. Stop one or add another with +.')
     else app.load(free, r.id)
   }
   function sortBy(key: string) {
     if (sort !== key) [sort, descending] = [key, false]
     else if (!descending) descending = true
-    else [sort, descending] = ['', false]
+    else [sort, descending] = ['number', false]
   }
   async function addFolder() {
     const path = await app.call<string | null>('pick_folder')
     if (path) await app.call('add_folder', { path })
   }
+  /** In a browser the user has just opened the stick, so it is what they want to see. */
+  let sticks = new Set<string>()
+  $effect(() => {
+    if (!web) return
+    const now = app.snap.devices.filter((d) => d.has_library).map((d) => d.id)
+    const fresh = now.find((id) => !sticks.has(id))
+    sticks = new Set(now)
+    if (fresh) untrack(() => {
+      listed = 'sticks'
+      show({ kind: 'device', key: fresh })
+    })
+  })
   async function saveName() {
     const n = naming
     naming = null
@@ -393,8 +412,11 @@
   }
 
   function dragstart(e: DragEvent, i: number, r: TrackRow) {
+    // Text is being selected in a field of the row.
+    if ((e.currentTarget as Element).querySelector('input:focus')) return e.preventDefault()
     if (!chosen.has(key(r))) pick(i)
     dragging = lift(e, chosen.size > 1 ? `${chosen.size} tracks` : r.title)
+    if (dragging) drag.track = r.id
   }
   function lift(e: DragEvent, name: string) {
     if (!e.dataTransfer) return false
@@ -416,6 +438,7 @@
     },
   })
   function dragend() {
+    drag.end()
     dragging = false
     moving = null
     clearTimeout(waiting)
@@ -471,13 +494,23 @@
   }
   async function drop(e: DragEvent) {
     e.preventDefault()
-    const before = row(slot)
-    const known = slot >= 0 && (before || slot === total)
-    const go = dragging && movable && known && view.kind === 'playlist'
+    // Beside a line that is on screen: others may be hidden by the search.
+    const [above, under] = [row(slot - 1), row(slot)]
+    const [low, high] = descending ? [under, above] : [above, under]
+    const to: Place | null = high ? { before: key(high) } : low ? { after: key(low) } : null
+    const go = dragging && movable && slot >= 0
     dragend()
-    if (!go || view.kind !== 'playlist') return
-    await app.call('edit_playlist', { edit: { op: 'move', id: view.id, entries: [...chosen.keys()], before: before?.entry ?? null } })
+    if (go && to) await move([...chosen.keys()], to)
+  }
+  async function move(lines: number[], to: Place) {
+    await app.call('move_in_list', { view, tags: filter, lines, to })
     refresh()
+  }
+  function saveNumber() {
+    const n = numbering
+    numbering = null
+    const to = Math.round(Number(n?.text))
+    if (n && to >= 1 && to !== n.was) void move([n.line], { number: Math.min(to, 4e9) })
   }
   function openMenu(e: MouseEvent, i: number, r: TrackRow) {
     e.preventDefault()
@@ -580,7 +613,7 @@
 <section class={['library', { listening }]} aria-label="Library" bind:this={library} style:--sidebar="{sidebar}px" style:--row="{ROW}px">
   <nav aria-label="Sources">
     <div class="sections" role="group" aria-label="Show in the sidebar">
-      {#each SECTIONS as x (x.key)}
+      {#each SECTIONS.filter((x) => !web || x.key !== 'soulseek') as x (x.key)}
         {const note = $derived(x.key === 'soulseek' && loading ? `, ${loading} on the way` : '')}
         <button class={['plain', { sel: section === x.key, over: over === `section ${x.key}` }]} aria-pressed={section === x.key}
           aria-label={x.name + note} title={x.name + note} onclick={() => openSection(x.key)} {...opens(x.key)}>
@@ -611,11 +644,12 @@
         {#if naming?.what !== 'tag'}<p>Create one with +, then drop tracks on it.</p>{/if}
       {/each}
     {:else if section === 'sticks'}
+      {#if web}<button class="item" onclick={addFolder}>Open USB stick or folder…</button>{/if}
       {#if ios}
         <button class="item" onclick={() => onexport('')}>Export playlists to a folder…</button>
       {/if}
       {#each app.snap.devices as dev (dev.id + dev.root)}
-        <h3>{dev.name || 'USB stick'} ({base(dev.root)})
+        <h3>{dev.name || 'USB stick'}{web ? '' : ` (${base(dev.root)})`}
           <button class="plain" onclick={() => onexport(dev.root)} title="Export playlists for CDJs">Export…</button></h3>
         {#if dev.has_library}
           <button class={['item', { sel: isView({ kind: 'device', key: dev.id }) }]} onclick={() => show({ kind: 'device', key: dev.id })}>All tracks</button>
@@ -624,7 +658,7 @@
           <p>No Rekordbox library</p>
         {/if}
       {:else}
-        <p>Plug in a USB stick to play from it or to export playlists for CDJs.</p>
+        <p>{web ? 'Open' : 'Plug in'} a USB stick to play from it or to export playlists for CDJs.</p>
       {/each}
     {:else}
       <h3>Soulseek</h3>
@@ -642,6 +676,7 @@
       {#each tags.filter((t) => filter.includes(t.id)) as t (t.id)}
         <button class="tag" style:--tag={tagColor(t.id)} onclick={() => toggleFilter(t.id)} aria-label="Stop filtering by {t.name}">{t.name} ✕</button>
       {/each}
+      {#if dragging && !movable}<span class="busy">To change the order, sort by # first</span>{/if}
       {#if app.snap.waiting > 0}<span class="busy">Analysing, {app.snap.waiting.toLocaleString()} to go</span>{/if}
       <div class="grow"></div>
       {#if current && editable}
@@ -651,12 +686,15 @@
     </div>
     <div class="table" role="grid" aria-multiselectable="true" aria-rowcount={total} aria-label="Tracks">
       <div class="tr th" role="row">
-        <span role="columnheader" aria-label="Cover"></span>
-        {#if listening}<span class="c-line" role="columnheader">Preview</span>{/if}
         {#each columns as c (c.key)}
-          <button class="plain c-{c.key}" role="columnheader" aria-sort={sort === c.key ? (descending ? 'descending' : 'ascending') : 'none'} onclick={() => sortBy(c.key)}>
+          <button class="plain c-{c.key}" role="columnheader" aria-label={c.key === 'number' ? 'Number' : undefined} title={c.key === 'number' ? 'Your own order. Drag tracks, or click a number to change it.' : undefined}
+            aria-sort={sort === c.key ? (descending ? 'descending' : 'ascending') : 'none'} onclick={() => sortBy(c.key)}>
             {c.name}{sort === c.key ? (descending ? ' ↓' : ' ↑') : ''}
           </button>
+          {#if c.key === 'number'}
+            <span role="columnheader" aria-label="Cover"></span>
+            {#if listening}<span class="c-line" role="columnheader">Preview</span>{/if}
+          {/if}
         {/each}
         <span class="c-tags" role="columnheader">Tags</span>
       </div>
@@ -664,11 +702,11 @@
         ondragover={dragover} ondrop={drop} ondragleave={(e) => { if (!table.contains(e.relatedTarget as Node | null)) slot = -1 }}>
         {#if total === 0}
           <div class="empty">
-            {#if text}<p>Nothing found for “{text}”.</p><button onclick={askSoulseek}>Search Soulseek</button>
+            {#if text}<p>Nothing found for “{text}”.</p>{#if !web}<button onclick={askSoulseek}>Search Soulseek</button>{/if}
             {:else if filter.length}<p>No tracks here with {filter.length > 1 ? 'all of these tags' : 'this tag'}.</p>
             {:else if view.kind === 'playlist'}<p>Open a folder or another playlist and drag tracks from there onto this one.</p>
             {:else if folders.length === 0 && view.kind === 'all'}
-              <p>Add a folder with music, or plug in a Rekordbox USB stick.</p><button class="primary" onclick={addFolder}>Add a folder</button>
+              <p>{web ? 'Open a USB stick or a folder with music.' : 'Add a folder with music, or plug in a Rekordbox USB stick.'}</p><button class="primary" onclick={addFolder}>{web ? 'Open USB stick or folder' : 'Add a folder'}</button>
             {:else}<p>No tracks here yet.</p>{/if}
           </div>
         {/if}
@@ -678,9 +716,17 @@
             {#if r}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <div class={['tr', { sel: chosen.has(key(r)), missing: r.missing }]} role="row" tabindex="-1" style:top="{i * ROW}px"
-                aria-selected={chosen.has(key(r))} aria-rowindex={i + 1} draggable="true"
+                aria-selected={chosen.has(key(r))} aria-rowindex={i + 1} draggable={numbering?.line !== key(r)}
                 ondragstart={(e) => dragstart(e, i, r)} ondragend={dragend}
                 onclick={(e) => click(e, i, r)} ondblclick={() => { if (!ios) autoload(r) }} oncontextmenu={(e) => openMenu(e, i, r)}>
+                {#if numbering?.line === key(r)}
+                  <input class="c-number" type="text" inputmode="numeric" aria-label="New number of {r.title}" {@attach (e: HTMLInputElement) => { e.focus(); e.select() }} bind:value={numbering.text}
+                    onclick={(e) => e.stopPropagation()} ondblclick={(e) => e.stopPropagation()} onblur={saveNumber}
+                    onkeydown={(e) => { if (e.key === 'Enter') saveNumber(); else if (e.key === 'Escape') numbering = null }} />
+                {:else}
+                  <button class="plain c-number" title="Change the number" aria-label="Number {r.number}, change" ondblclick={(e) => e.stopPropagation()}
+                    onclick={(e) => { if (e.shiftKey || e.ctrlKey || e.metaKey) return; e.stopPropagation(); numbering = { line: key(r), was: r.number, text: String(r.number) } }}>{r.number}</button>
+                {/if}
                 {#if listening}
                   {const on = $derived(preview.playing(r.id))}
                   {const mine = $derived(app.snap.decks[0].track?.row.id === r.id)}
@@ -689,10 +735,10 @@
                   <span class="c-line"><Strip line={preview.lines.get(r.id)} at={mine ? app.frame.decks[0].position / (r.duration || 1) : 0} label="Outline of {r.title}" onseek={(x) => void preview.play(r.id, x)} /></span>
                 {:else}<Art id={r.id} size={24} />{/if}
                 <span class="c-title" title={r.path}>
-                  {#each [0, 1] as d (d)}{#if app.snap.decks[d as 0 | 1].track?.row.id === r.id}<i style:background="var(--deck{d + 1})">{d + 1}</i>{/if}{/each}{r.title}</span>
+                  {#each DECKS as d (d)}{#if app.snap.decks[d].track?.row.id === r.id}<i style:background="var(--deck{d + 1})">{d + 1}</i>{/if}{/each}{r.title}</span>
                 <span class="c-artist">{r.artist}</span>
                 <span class="c-album">{r.album}</span>
-                <span class="c-bpm">{r.bpm?.toFixed(1) ?? ''}</span>
+                <span class="c-bpm"><Bpm track={r.id} shown={r.bpm?.toFixed(1) ?? ''} own={r.bpm} onset={(bpm) => app.call('set_track_bpm', { id: r.id, bpm })} /></span>
                 <span class="c-meter">
                   {#if r.meter}<button class={['plain', { check: r.check_meter }]} title={r.check_meter ? 'Not sure. Click to choose the meter.' : 'Change the meter'}
                     onclick={(e) => { e.stopPropagation(); meterFor = { ...place(e, 345, 300), row: r } }}>{r.meter}{r.check_meter ? ' ?' : ''}</button>{/if}
@@ -712,7 +758,7 @@
 
   {#if menu}
     <div class="popover menu" role="menu" style:left="{menu.x}px" style:top="{menu.y}px">
-      {#each [0, 1] as d (d)}<button role="menuitem" class="plain" onclick={() => { app.load(d, menu!.row.id); menu = null }}>Load on deck {d + 1}</button>{/each}
+      {#each layout.decks as d (d)}<button role="menuitem" class="plain" onclick={() => { app.load(d, menu!.row.id); menu = null }}>Load on deck {d + 1}</button>{/each}
       {#if editable}<button role="menuitem" class="plain" onclick={() => { void removeEntries(); menu = null }}>Remove from this playlist</button>{/if}
       <hr />
       {#each tags as t (t.id)}
@@ -796,8 +842,8 @@
   .busy { color: var(--shared-text); }
   .grow { flex: 1; }
   .table { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
-  .tr { display: grid; grid-template-columns: 24px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.6fr) 62px 74px 48px 54px minmax(0, 1.1fr) minmax(0, 1.7fr); height: var(--row); align-items: center; padding: 0 12px; gap: 10px; }
-  .listening .tr { grid-template-columns: 34px minmax(110px, 2.2fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.6fr) 62px 74px 48px 54px minmax(0, 1.1fr) minmax(0, 1.4fr); }
+  .tr { display: grid; grid-template-columns: 46px 24px minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.6fr) 62px 74px 48px 54px minmax(0, 1.1fr) minmax(0, 1.7fr); height: var(--row); align-items: center; padding: 0 12px; gap: 10px; }
+  .listening .tr { grid-template-columns: 46px 34px minmax(110px, 2.2fr) minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.6fr) 62px 74px 48px 54px minmax(0, 1.1fr) minmax(0, 1.4fr); }
   .listening .space .tr { border-bottom: 1px solid var(--line); }
   .space .c-line { height: 24px; }
   .cover { position: relative; min-height: 0; padding: 0; border: 0; background: none; }
@@ -814,7 +860,9 @@
   .space .tr.sel { background: var(--row-sel); }
   .missing { opacity: 0.42; }
   .tr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tr .c-bpm, .tr .c-duration { text-align: right; }
+  .tr .c-bpm, .tr .c-duration, .tr .c-number { text-align: right; }
+  .space .c-number { width: 100%; min-width: 0; min-height: 22px; padding: 0 4px; color: var(--muted); }
+  .space input.c-number { color: var(--text); user-select: text; }
   .c-artist, .c-album, .c-genre { color: var(--soft); }
   .c-title i { display: inline-block; font-style: normal; font-size: 10px; font-weight: 700; color: var(--on-accent); border-radius: 3px; padding: 0 4px; margin-right: 6px; }
   .c-meter button { min-height: 22px; padding: 0 5px; margin-left: -5px; }

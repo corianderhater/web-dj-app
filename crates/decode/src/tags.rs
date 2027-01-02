@@ -1,7 +1,9 @@
+use anyhow::Result;
 use core_model::{Key, TrackMeta};
+use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::picture::PictureType;
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::{Accessor, ItemKey, TagExt, TagType};
 use std::path::Path;
 
 /// Reads tags and stream properties. Never fails: a file without readable tags gets
@@ -38,6 +40,21 @@ pub fn read_meta(path: &Path) -> (TrackMeta, Option<Key>) {
         m.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     }
     (m, key)
+}
+
+/// Gives an MP3 or AIFF file the tags and pictures of another file.
+pub fn copy_tags(from: &Path, to: &Path) -> Result<()> {
+    let file = lofty::read_from_path(from)?;
+    let Some(mut t) = file.primary_tag().or_else(|| file.first_tag()).cloned() else { return Ok(()) };
+    // ID3 has only whole numbers for this.
+    let bpm = t.get_string(ItemKey::Bpm).and_then(|b| b.trim().parse::<f64>().ok()).filter(|b| *b > 0.0);
+    t.re_map(TagType::Id3v2);
+    if let Some(b) = bpm {
+        t.insert_text(ItemKey::IntegerBpm, format!("{b:.0}"));
+    }
+    // More players read version 2.3 than 2.4.
+    t.save_to_path(to, WriteOptions::new().use_id3v23(true))?;
+    Ok(())
 }
 
 /// The cover as an image file: from the tags, or else a picture beside the track.

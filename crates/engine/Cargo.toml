@@ -11,9 +11,15 @@ stretch-sys.workspace = true
 anyhow.workspace = true
 rtrb.workspace = true
 serde.workspace = true
-cpal = "0.18"
 hound.workspace = true
 flacenc = "0.5"
+
+[target.'cfg(not(target_os = "wasi"))'.dependencies]
+cpal = "0.18"
+
+[target.'cfg(target_os = "wasi")'.dependencies]
+web-host.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }

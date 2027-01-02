@@ -96,12 +96,12 @@ fn playlist_order() {
     let q = Query { view: View::Playlist { id: p }, ..Default::default() };
     let e: Vec<i64> = l.items(&q).unwrap().into_iter().map(|i| i.1.unwrap()).collect();
     let order = || l.playlist_tracks(p).unwrap();
-    l.move_in_playlist(p, &[e[4], e[2]], Some(e[0])).unwrap();
+    l.move_in_list(&q.view, &[], &[e[4], e[2]], Place::Before(e[0])).unwrap();
     assert_eq!(order(), [c, a, a, b, d]);
     // In front of an entry that is moved itself: nothing changes place.
-    l.move_in_playlist(p, &[e[4], e[0]], Some(e[0])).unwrap();
+    l.move_in_list(&q.view, &[], &[e[4], e[0]], Place::Before(e[0])).unwrap();
     assert_eq!(order(), [c, a, a, b, d]);
-    l.move_in_playlist(p, &[e[2]], None).unwrap();
+    l.move_in_list(&q.view, &[], &[e[2]], Place::Number(99)).unwrap();
     assert_eq!(order(), [a, a, b, d, c]);
     l.add_to_playlist(p, &[b]).unwrap();
     assert_eq!(order(), [a, a, b, d, c, b]);
@@ -306,4 +306,58 @@ fn moved_folder_keeps_playlists() {
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].id, Path::new(&rows[0].path)), (id, new.join("sub/One.wav").as_path()));
     assert_eq!(l.playlists().unwrap()[0].tracks, 1);
+}
+
+#[test]
+fn every_list_has_an_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("music");
+    std::fs::create_dir_all(home.join("sub")).unwrap();
+    let l = Library::open(&dir.path().join("library.db")).unwrap();
+    l.add_folder(&home).unwrap();
+    let add = |n: &str| {
+        let f = home.join("sub").join(format!("{n}.wav"));
+        short(&f);
+        l.add_file(&f).unwrap()
+    };
+    let (a, b, c, d) = (add("a"), add("b"), add("c"), add("d"));
+    let folder = |p: &Path| View::Folder { path: p.to_string_lossy().into() };
+    let rows = |q: &Query| l.query(q).unwrap().rows.iter().map(|r| (r.id, r.number)).collect::<Vec<_>>();
+    let ids = |view: &View| rows(&Query { view: view.clone(), ..Default::default() }).iter().map(|r| r.0).collect::<Vec<_>>();
+    let all = View::All;
+    let sub = folder(&home.join("sub"));
+    assert_eq!(rows(&Query::default()), [(a, 1), (b, 2), (c, 3), (d, 4)]);
+
+    l.move_in_list(&all, &[], &[d], Place::Number(2)).unwrap();
+    assert_eq!(ids(&all), [a, d, b, c]);
+    l.move_in_list(&all, &[], &[a, b], Place::After(c)).unwrap();
+    assert_eq!(ids(&all), [d, c, a, b]);
+    l.move_in_list(&all, &[], &[c], Place::Before(c)).unwrap();
+    assert_eq!(ids(&all), [d, c, a, b]);
+    assert!(l.move_in_list(&all, &[], &[c], Place::Before(999)).is_err());
+    assert_eq!(ids(&sub), [a, b, c, d], "each list has its own order");
+    l.move_in_list(&sub, &[], &[c], Place::Number(0)).unwrap();
+    assert_eq!(ids(&sub), [c, a, b, d]);
+    assert_eq!(ids(&folder(&home)), [a, b, c, d]);
+
+    // The number says where a track is in the whole list.
+    assert_eq!(rows(&Query { sort: "title".into(), ..Default::default() }), [(a, 3), (b, 4), (c, 2), (d, 1)]);
+    assert_eq!(rows(&Query { sort: "number".into(), descending: true, ..Default::default() }), [(b, 4), (a, 3), (c, 2), (d, 1)]);
+    assert_eq!(rows(&Query { text: "a".into(), view: sub.clone(), ..Default::default() }), [(a, 2)]);
+
+    // Tags have an order as a list, and only hide tracks in another list.
+    let t = l.create_tag("Good").unwrap();
+    l.set_tag(t, &[a, b, d], true).unwrap();
+    l.move_in_list(&all, &[t], &[d], Place::Number(1)).unwrap();
+    assert_eq!(rows(&Query { tags: vec![t], ..Default::default() }), [(d, 1), (a, 2), (b, 3)]);
+    assert_eq!(rows(&Query { tags: vec![t], view: sub.clone(), ..Default::default() }), [(a, 2), (b, 3), (d, 4)]);
+    l.move_in_list(&sub, &[t], &[d], Place::Before(b)).unwrap();
+    assert_eq!(ids(&sub), [c, a, d, b]);
+
+    // New tracks come last, and the order follows a folder that is moved.
+    let e = add("0");
+    assert_eq!(ids(&sub), [c, a, d, b, e]);
+    let there = dir.path().join("elsewhere");
+    l.move_folder(&home, &there).unwrap();
+    assert_eq!(ids(&folder(&there.join("sub"))), [c, a, d, b, e]);
 }

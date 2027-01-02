@@ -7,6 +7,9 @@
     "wasm": "wasm-pack build crates/waveform-view --target web --release --no-pack --out-dir ../../ui/src/wasm",
     "dev": "npm run wasm && tauri dev",
     "build": "npm run wasm && tauri build",
+    "build:web": "node apps/web/build.mjs",
+    "serve:web": "node apps/web/serve.mjs",
+    "site:web": "node apps/web/to-site.mjs",
     "tauri": "tauri",
     "check": "npm run check --workspace ui"
   },

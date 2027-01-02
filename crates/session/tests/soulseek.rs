@@ -81,6 +81,9 @@ fn from_search_to_library() {
         let h = hits.iter().find(|h| h.name == name).unwrap();
         s.soulseek_download(&h.user, &h.path, h.size).unwrap();
     };
+    let mut files = s.soulseek_folder(&hits[0].user, &hits[0].path).unwrap();
+    files.retain(|f| hits.iter().any(|h| h.path == f.path && h.size == f.size));
+    assert_eq!(files.len(), 2, "the folder has the files that were found");
     let downloads = || s.snapshot().soulseek.downloads;
     let settled = |n: usize| downloads().len() == n && downloads().iter().all(|d| matches!(d.state, JobState::Done | JobState::Failed));
 
@@ -116,12 +119,20 @@ fn from_search_to_library() {
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(s.library().query(&Default::default()).unwrap().total, 2);
 
+    // With another name for the folder of the day.
+    let mut settings = s.snapshot().settings;
+    settings.soulseek.day_prefix = "crate".into();
+    s.set_settings(settings).unwrap();
+    get("Seven Up.wav");
+    until("the copy in the renamed folder", || settled(2));
+    assert!(base.join(format!("crate {day}")).join("Seven Up.wav").is_file());
+
     // Without a folder for the day.
     let mut settings = s.snapshot().settings;
     settings.soulseek.by_day = false;
     s.set_settings(settings).unwrap();
     get("Seven Up.wav");
-    until("the third copy", || settled(2));
+    until("the copy without a folder", || settled(2));
     assert!(base.join("Seven Up.wav").is_file());
 
     for d in downloads() {
@@ -135,6 +146,76 @@ fn from_search_to_library() {
     drop(s);
     let (s, _) = open(dir.path(), &server.address);
     assert_eq!(names().len(), 2, "starting again keeps the downloads");
+    s.close();
+}
+
+/// Downloads the first file that was found, to be converted.
+fn converted(s: &Session, found: &Found, format: AudioFormat) -> DownloadView {
+    let mut settings = s.snapshot().settings;
+    settings.soulseek.convert = Some(format);
+    s.set_settings(settings).unwrap();
+    let h = found.lock().unwrap()[0].clone();
+    s.soulseek_download(&h.user, &h.path, h.size).unwrap();
+    let last = || s.snapshot().soulseek.downloads.pop().unwrap();
+    until("the converted download", || matches!(last().state, JobState::Done | JobState::Failed));
+    assert_eq!((last().state, last().error), (JobState::Done, None));
+    last()
+}
+
+fn share_one(dir: &Path, strange: bool) -> (FakeServer, Client, Session, Found) {
+    let shared = dir.join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    let mut spec = Spec::new(120.0, Meter::new(4, 4));
+    spec.seconds = 20.0;
+    let file = shared.join("Some Song.wav");
+    write_wav(&file, &spec).unwrap();
+    if strange {
+        let mut b = std::fs::read(&file).unwrap();
+        let frames = (b.len() as u32 - 44) / 4;
+        b[20..22].copy_from_slice(&0x7777u16.to_le_bytes());
+        b.splice(36..36, [&b"fact\x04\0\0\0"[..], &frames.to_le_bytes()].concat());
+        let size = b.len() as u32 - 8;
+        b[4..8].copy_from_slice(&size.to_le_bytes());
+        std::fs::write(&file, b).unwrap();
+    }
+    let server = FakeServer::start().unwrap();
+    let owner = owner(&server, &shared);
+    let (s, found) = open(dir, &server.address);
+    login(&s);
+    s.soulseek_search("song").unwrap();
+    until("the file", || found.lock().unwrap().len() == 1);
+    (server, owner, s, found)
+}
+
+#[test]
+fn keeps_the_original_when_it_cannot_be_converted() {
+    let dir = tempfile::tempdir().unwrap();
+    // Nobody knows this codec, so this fails with and without FFmpeg.
+    let (_server, _owner, s, found) = share_one(dir.path(), true);
+    let d = converted(&s, &found, AudioFormat::Mp3);
+    assert_eq!(d.name, "Some Song.wav");
+    assert!(d.note.unwrap().starts_with("Not converted: "));
+    assert!(s.library().row(d.track.unwrap()).unwrap().path.ends_with("Some Song.wav"));
+    s.close();
+}
+
+/// Run with `--ignored`. Downloads FFmpeg from the internet if this computer has none.
+#[test]
+#[ignore]
+fn converts_with_the_real_ffmpeg() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, _owner, s, found) = share_one(dir.path(), false);
+    until("looking for FFmpeg", || s.snapshot().soulseek.ffmpeg != Ffmpeg::Unknown);
+    s.get_ffmpeg().unwrap();
+    assert_eq!(s.snapshot().soulseek.ffmpeg, Ffmpeg::Ready);
+    for (format, name) in [(AudioFormat::Mp3, "Some Song.mp3"), (AudioFormat::Aiff, "Some Song.aiff")] {
+        let d = converted(&s, &found, format);
+        assert_eq!((d.name.as_str(), d.note), (name, None));
+        let row = s.library().row(d.track.unwrap()).unwrap();
+        assert!(row.path.ends_with(name) && (row.duration - 20.0).abs() < 0.1, "{row:?}");
+        let folder = Path::new(&row.path).parent().unwrap().to_owned();
+        assert!(!folder.join("Some Song.wav").exists(), "only the converted file is kept");
+    }
     s.close();
 }
 

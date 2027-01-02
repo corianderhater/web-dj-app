@@ -1,9 +1,9 @@
 //! Named actions such as `deck1.loop.beats.7`. Buttons in the UI, keys and MIDI controls
 //! all use the same names, so everything on screen can be mapped.
 
-use crate::{Event, Length, Session};
+use crate::{Event, Length, Session, State};
 use core_model::{Cue, CueKind, HOT_CUE_COLORS, Ratio};
-use engine::{Command, DECKS, EqBand, FxKind, SyncMode};
+use engine::{Command, DECKS, EqBand, FX_UNITS, FxKind, Side, SyncMode};
 use midi::Input;
 use std::time::Duration;
 
@@ -21,6 +21,18 @@ fn split(action: &str) -> Option<(usize, &str)> {
     let (d, tail) = rest.split_once('.')?;
     let d: usize = d.parse().ok()?;
     (1..=DECKS).contains(&d).then(|| (d - 1, tail))
+}
+
+/// The effect unit and the rest of the name: `fx.wet` is the first unit, `fx2.wet` the second.
+fn unit(tail: &str) -> Option<(usize, &str)> {
+    let (n, rest) = tail.strip_prefix("fx")?.split_once('.')?;
+    let u = if n.is_empty() { 1 } else { n.parse().ok()? };
+    (1..=FX_UNITS).contains(&u).then(|| (u - 1, rest))
+}
+
+/// Number of an effect knob. The first one had its name before there were others.
+fn fx_knob(name: &str) -> Option<usize> {
+    ["param", "tone", "mod"].iter().position(|k| *k == name)
 }
 
 /// Knob to gain: silent at 0, unchanged in the middle, +6 dB at the top.
@@ -60,6 +72,12 @@ impl Session {
                 });
             }
             ("record.pause", Input::Press) => self.toggle_record_pause(),
+            ("clock.leader", Input::Press) => self.send(Command::ClockLeader(!self.shared().clock().leads)),
+            (a, Input::Press) if a.starts_with("clock.bpm.") => {
+                if let Some(bpm) = number(&a["clock.bpm.".len()..]).filter(|b| (20.0..=600.0).contains(b)) {
+                    self.send(Command::ClockBpm(bpm));
+                }
+            }
             ("library.scroll", Input::Relative(n)) => self.emit(Event::Browse { steps: n.round() as i32 }),
             ("library.down", Input::Press) => self.emit(Event::Browse { steps: 1 }),
             ("library.up", Input::Press) => self.emit(Event::Browse { steps: -1 }),
@@ -190,9 +208,24 @@ impl Session {
             }
             return;
         }
+        if tail == "close" {
+            if press {
+                self.close_deck(d);
+            }
+            return;
+        }
         if tail == "grid.downbeat" {
             if press {
                 self.report(self.edit_grid(d, crate::GridEdit::Downbeat));
+            }
+            return;
+        }
+        if let Some((u, name)) = unit(tail) {
+            return self.fx_action(d, u, name, input);
+        }
+        if let Some(side) = tail.strip_prefix("side") {
+            if press {
+                self.set_side(d, side);
             }
             return;
         }
@@ -206,8 +239,6 @@ impl Session {
             "filter" => Some(&mut c.filter),
             "fader" => Some(&mut c.fader),
             "pitch" => Some(&mut c.pitch),
-            "fx.wet" => Some(&mut c.fx_wet),
-            "fx.param" => Some(&mut c.fx_param),
             _ => None,
         };
         let command = if let Some(slot) = knob {
@@ -220,12 +251,10 @@ impl Session {
                 "eq.high" => C::Eq(d, EqBand::High, eq_gain(v)),
                 "filter" => C::Filter(d, detent(v * 2.0 - 1.0)),
                 "fader" => C::Fader(d, v),
-                "pitch" => {
+                _ => {
                     c.rate = 1.0 + detent(v * 2.0 - 1.0) as f64 * c.pitch_range;
                     C::Rate(d, c.rate)
                 }
-                "fx.wet" => C::FxWet(d, if c.fx_on { v } else { 0.0 }),
-                _ => C::FxParam(d, v),
             }
         } else if !press {
             return;
@@ -247,12 +276,9 @@ impl Session {
                     (c.pitch, c.rate) = (0.5, 1.0);
                     C::Rate(d, 1.0)
                 }
-                "fx.on" => {
-                    c.fx_on = !c.fx_on;
-                    C::FxWet(d, if c.fx_on { c.fx_wet } else { 0.0 })
-                }
                 "sync" => {
-                    let mode = if c.sync == SyncMode::Off { SyncMode::Beat } else { SyncMode::Off };
+                    // Bars as well as beats, so tracks in 3/4 and 4/4 meet on beat 1.
+                    let mode = if c.sync == SyncMode::Off { SyncMode::Bar } else { SyncMode::Off };
                     drop(st);
                     return self.set_sync(d, mode);
                 }
@@ -271,35 +297,73 @@ impl Session {
                         drop(st);
                         return self.set_sync(d, mode);
                     }
-                    if let Some(k) = tail.strip_prefix("fx.kind.") {
-                        let kind = match k {
-                            "echo" => FxKind::Echo,
-                            "reverb" => FxKind::Reverb,
-                            "flanger" => FxKind::Flanger,
-                            "gate" => FxKind::Gate,
-                            "filter" => FxKind::Filter,
-                            _ => return,
-                        };
-                        c.fx = kind;
-                        C::Fx { deck: d, kind }
-                    } else if let Some(n) = tail.strip_prefix("fx.beats.").and_then(number).filter(|n| *n > 0.0) {
-                        c.fx_length = Length::Beats(n);
-                        C::FxBeats(d, n)
-                    } else if let Some(n) = tail.strip_prefix("fx.bars.").and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
-                        // The tick turns bars into beats for the meter that is playing.
-                        c.fx_length = Length::Bars(n);
-                        st.decks[d].fx_sent = 0.0;
-                        drop(st);
-                        return self.emit_deck(d);
-                    } else {
-                        return;
-                    }
+                    return;
                 }
             }
         };
         drop(st);
         self.send(command);
         self.emit_deck(d);
+    }
+
+    fn fx_action(&self, d: usize, u: usize, name: &str, input: Input) {
+        use Command as C;
+        let mut st = self.state();
+        let slot = &mut st.decks[d];
+        let fx = &mut slot.controls.fx[u];
+        if name == "wet" {
+            let Some(v) = moved(fx.wet, input) else { return };
+            fx.wet = v;
+            self.send(C::FxWet(d, u, fx.heard()));
+        } else if let Some(k) = fx_knob(name) {
+            let Some(v) = moved(fx.params[k], input) else { return };
+            fx.params[k] = v;
+            self.send(C::FxParam(d, u, k, v));
+        } else if input != Input::Press {
+            return;
+        } else if name == "on" {
+            fx.on = !fx.on;
+            self.send(C::FxWet(d, u, fx.heard()));
+        } else if let Some(k) = name.strip_prefix("kind.") {
+            let Some(kind) = FxKind::ALL.into_iter().find(|f| *f != FxKind::None && f.name() == k) else { return };
+            fx.choose(kind);
+            self.send_fx(d, u, fx);
+        } else if let Some(n) = name.strip_prefix("beats.").and_then(number).filter(|n| *n > 0.0) {
+            fx.length = Length::Beats(n);
+            self.send(C::FxBeats(d, u, n));
+        } else if let Some(n) = name.strip_prefix("bars.").and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
+            // The tick turns bars into beats for the meter that is playing.
+            fx.length = Length::Bars(n);
+            slot.fx_sent[u] = 0.0;
+        } else {
+            return;
+        }
+        drop(st);
+        self.emit_deck(d);
+    }
+
+    fn send_fx(&self, d: usize, u: usize, fx: &crate::FxUnit) {
+        self.send(Command::Fx(d, u, fx.kind));
+        for (k, v) in fx.params.into_iter().enumerate() {
+            self.send(Command::FxParam(d, u, k, v));
+        }
+        self.send(Command::FxWet(d, u, fx.heard()));
+    }
+
+    /// `.a`, `.thru` or `.b`; without a name the next one, for controllers with one button.
+    fn set_side(&self, d: usize, name: &str) {
+        let mut st = self.state();
+        let side = match (name, st.mixer.sides[d]) {
+            (".a", _) | ("", Side::B) => Side::A,
+            (".thru", _) | ("", Side::A) => Side::Thru,
+            (".b", _) | ("", Side::Thru) => Side::B,
+            _ => return,
+        };
+        st.mixer.sides[d] = side;
+        let mixer = st.mixer.clone();
+        drop(st);
+        self.send(Command::Side(d, side));
+        self.emit(Event::Mixer { mixer });
     }
 
     fn set_sync(&self, d: usize, mode: SyncMode) {
@@ -311,8 +375,7 @@ impl Session {
             // Keep the synced tempo and show it on the pitch fader.
             let r = self.shared().rate(d);
             if r > 0.1 {
-                c.rate = r;
-                c.pitch = ((r - 1.0) / c.pitch_range / 2.0 + 0.5) as f32;
+                c.show_rate(r);
             }
             self.send(Command::Rate(d, c.rate));
         }
@@ -381,6 +444,10 @@ impl Session {
             };
         };
         let c = &st.decks[d].controls;
+        if let Some((u, name)) = unit(tail) {
+            let fx = &c.fx[u];
+            return if name == "wet" { Some(fx.wet) } else { fx_knob(name).map(|k| fx.params[k]) };
+        }
         Some(match tail {
             "trim" => c.trim,
             "eq.low" => c.low,
@@ -389,8 +456,6 @@ impl Session {
             "filter" => c.filter,
             "fader" => c.fader,
             "pitch" => c.pitch,
-            "fx.wet" => c.fx_wet,
-            "fx.param" => c.fx_param,
             _ => return None,
         })
     }
@@ -402,12 +467,19 @@ impl Session {
         let Some((d, tail)) = split(action) else {
             return match action {
                 "record.toggle" => Some(st.recording.is_some()),
+                "clock.leader" => Some(sh.clock().leads),
                 "record.pause" => Some(st.recording.as_ref().is_some_and(|r| r.view().paused)),
                 _ => None,
             };
         };
         let c = &st.decks[d].controls;
+        if let Some((u, name)) = unit(tail) {
+            return (name == "on").then(|| c.fx[u].on);
+        }
         Some(match tail {
+            "side.a" => st.mixer.sides[d] == Side::A,
+            "side.thru" => st.mixer.sides[d] == Side::Thru,
+            "side.b" => st.mixer.sides[d] == Side::B,
             "play" => sh.playing(d),
             "cue" => !sh.playing(d) && st.decks[d].track.is_some(),
             "pfl" => c.pfl,
@@ -415,7 +487,6 @@ impl Session {
             "quantise" => c.quantise,
             "sync" => c.sync != SyncMode::Off,
             "leader" => sh.leader() == Some(d),
-            "fx.on" => c.fx_on,
             "loop.toggle" | "loop.in" | "loop.out" => sh.loop_range(d).2,
             _ => {
                 let n: u8 = tail.strip_prefix("hotcue.")?.parse().ok()?;
@@ -457,14 +528,45 @@ impl Session {
         self.send(Command::CueLevel(level(st.mixer.cue_level)));
         self.send(Command::CrossfaderCut(st.settings.crossfader_cut));
         self.send(Command::CueDelay(st.settings.main_delay_ms / 1000.0));
-        for (d, s) in st.decks.iter().enumerate() {
-            let c = &s.controls;
-            self.send(Command::Keylock(d, c.keylock));
-            self.send(Command::Quantise(d, c.quantise));
-            self.send(Command::Fx { deck: d, kind: c.fx });
-            self.send(Command::FxWet(d, 0.0));
-            self.send(Command::FxParam(d, c.fx_param));
+        for d in 0..DECKS {
+            self.send_deck(&st, d);
         }
+    }
+
+    fn send_deck(&self, st: &State, d: usize) {
+        let c = &st.decks[d].controls;
+        self.send(Command::Trim(d, trim_gain(c.trim)));
+        self.send(Command::Eq(d, EqBand::Low, eq_gain(c.low)));
+        self.send(Command::Eq(d, EqBand::Mid, eq_gain(c.mid)));
+        self.send(Command::Eq(d, EqBand::High, eq_gain(c.high)));
+        self.send(Command::Filter(d, detent(c.filter * 2.0 - 1.0)));
+        self.send(Command::Fader(d, c.fader));
+        self.send(Command::Pfl(d, c.pfl));
+        self.send(Command::Sync(d, c.sync));
+        self.send(Command::Rate(d, c.rate));
+        self.send(Command::Keylock(d, c.keylock));
+        self.send(Command::Quantise(d, c.quantise));
+        self.send(Command::Side(d, st.mixer.sides[d]));
+        for (u, fx) in c.fx.iter().enumerate() {
+            self.send_fx(d, u, fx);
+        }
+    }
+
+    /// Puts a deck away: it lets go of its track, and is as new when it is needed again.
+    fn close_deck(&self, d: usize) {
+        if !self.eject(d) {
+            return;
+        }
+        let mut st = self.state();
+        let pitch_range = st.settings.pitch_range;
+        st.decks[d].controls = crate::Controls { pitch_range, ..Default::default() };
+        st.decks[d].fx_sent = Default::default();
+        st.mixer.sides[d] = Side::usual(d);
+        let mixer = st.mixer.clone();
+        self.send_deck(&st, d);
+        drop(st);
+        self.emit_deck(d);
+        self.emit(Event::Mixer { mixer });
     }
 
     pub(crate) fn wait(&self, d: Duration) {
@@ -493,7 +595,10 @@ mod tests {
     #[test]
     fn names_and_curves() {
         assert_eq!(split("deck2.loop.beats.1/3"), Some((1, "loop.beats.1/3")));
-        assert_eq!(split("deck3.play"), None);
+        assert_eq!(split("deck4.play"), Some((3, "play")));
+        assert_eq!(split("deck17.play"), None);
+        assert_eq!((unit("fx.wet"), unit("fx2.kind.echo")), (Some((0, "wet")), Some((1, "kind.echo"))));
+        assert_eq!((unit("fx3.wet"), unit("filter")), (None, None));
         assert_eq!(split("mixer.master"), None);
         assert_eq!(number("1/4"), Some(0.25));
         assert_eq!(number("1/0"), None);

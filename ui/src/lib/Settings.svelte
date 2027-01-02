@@ -3,8 +3,13 @@
   import { app } from './app.svelte'
   import { amount } from './format'
   import { HELP } from './keys'
+  import Convert from './Convert.svelte'
+  import { ios, web } from './device'
+  import { SECTIONS, layout } from './layout.svelte'
   import Shared from './Shared.svelte'
   import { THEMES, theme } from './theme.svelte'
+  import OutputAccess from '../web/OutputAccess.svelte'
+  import MidiAccess from '../web/MidiAccess.svelte'
   import type { AudioDevice, CueOutput, SoulseekSettings } from './types'
 
   let { onclose }: { onclose: () => void } = $props()
@@ -27,6 +32,11 @@
     devices = (await app.call<AudioDevice[]>('audio_devices')) ?? []
   }
   const soulseek = (part: Partial<SoulseekSettings>) => app.saveSettings({ soulseek: { ...s.soulseek, ...part } })
+  /** Leaves out what cannot be in the name of a folder, as the download does. */
+  function dayPrefix(input: HTMLInputElement) {
+    input.value = input.value.replace(/[<>:"/\\|?*\p{Cc}]/gu, '').replace(/^[. ]+/, '').trimEnd()
+    void soulseek({ day_prefix: input.value })
+  }
   async function downloadsTo() {
     const folder = await app.call<string | null>('pick_folder')
     if (folder) await soulseek({ folder })
@@ -70,6 +80,14 @@
       {/each}
     </div>
 
+    <h3>Buttons on the decks</h3>
+    <div class="sections" role="group" aria-label="Buttons on the decks">
+      {#each SECTIONS as b (b.key)}
+        <label><input type="checkbox" checked={layout.shows(b.key)} onchange={() => layout.toggle(b.key)} /> {b.name}</label>
+      {/each}
+      <button disabled={!layout.hidden.length} onclick={() => layout.showAll()}>Show all</button>
+    </div>
+
     <h3>Sound</h3>
     <label for="main">Main output</label>
     <div>
@@ -87,6 +105,7 @@
       {#if s.output.cue.kind === 'device' && gone(s.output.cue.id)}<option value={s.output.cue.id}>Not connected</option>{/if}
       {#each devices.filter((d) => d.id !== main?.id) as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
     </select>
+    {#if web}<OutputAccess ondone={refresh} />{/if}
     <label for="buffer">Buffer</label>
     <div>
       <select id="buffer" value={String(s.output.buffer)} onchange={(e) => app.saveSettings({ output: { ...s.output, buffer: Number(e.currentTarget.value) } })}>
@@ -135,6 +154,7 @@
       <span>Shift, if grids on MP3s from a stick are all early or late by the same amount.</span>
     </div>
 
+    {#if !web}
     <h3>Soulseek</h3>
     <span>Account</span>
     <div>
@@ -148,7 +168,16 @@
       {#if s.soulseek.folder}<button onclick={() => soulseek({ folder: null })}>Use the default</button>{/if}
     </div>
     <span>Dig sessions</span>
-    <label><input type="checkbox" checked={s.soulseek.by_day} onchange={(e) => soulseek({ by_day: e.currentTarget.checked })} /> A new folder for each day, such as “dig session 2026 12 25”</label>
+    <label><input type="checkbox" checked={s.soulseek.by_day} onchange={(e) => soulseek({ by_day: e.currentTarget.checked })} /> A new folder for each day</label>
+    <label for="day-prefix">Folder name starts with</label>
+    <div>
+      <input id="day-prefix" type="text" maxlength="60" disabled={!s.soulseek.by_day} value={s.soulseek.day_prefix} onchange={(e) => dayPrefix(e.currentTarget)} />
+      <span>Such as “{`${s.soulseek.day_prefix} 2026 12 25`.trim()}”. Used for new downloads.</span>
+    </div>
+    {#if !ios}
+      <span>Format</span>
+      <Convert />
+    {/if}
     <span>You share</span>
     <Shared />
     <label for="port">Port</label>
@@ -158,16 +187,20 @@
     </div>
     <span>Start</span>
     <label><input type="checkbox" disabled={!s.soulseek.saved} checked={s.soulseek.at_start} onchange={(e) => soulseek({ at_start: e.currentTarget.checked })} /> Connect when the app starts{s.soulseek.saved ? '' : ' (needs a remembered password)'}</label>
+    {/if}
 
     <h3>Recording</h3>
     <label for="format">Format</label>
     <select id="format" value={s.record_format} onchange={(e) => app.saveSettings({ record_format: e.currentTarget.value as 'wav' | 'flac' })}>
       <option value="wav">WAV, 24 bit</option><option value="flac">FLAC, converted after the recording</option>
     </select>
-    <span>Folder on this laptop</span>
-    <span class="path">{app.snap.default_record_dir}</span>
+    {#if !web}
+      <span>Folder on this laptop</span>
+      <span class="path">{app.snap.default_record_dir}</span>
+    {/if}
 
     <h3>MIDI controllers</h3>
+    {#if web}<MidiAccess />{/if}
     {#each app.snap.midi as p (p.name)}
       <span>{p.name}</span>
       <div><button onclick={() => importMapping(p.name)}>Load mapping…</button> <span>{p.bindings ? `${p.bindings} controls mapped` : 'Nothing mapped yet. Use MIDI learn or load a mapping.'}</span></div>
@@ -194,6 +227,7 @@
   .content > label, .content > div > span, .content > span { color: var(--muted); }
   .content > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .content > .looks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .content > .sections { grid-column: 1 / -1; gap: 8px 18px; }
   .looks button { display: grid; gap: 5px; justify-items: center; padding: 6px; }
   .looks [aria-checked='true'] { border-color: var(--shared); background: var(--hover); font-weight: 600; }
   /* Each swatch carries its own theme, so it shows the real colours and texture. */

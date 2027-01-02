@@ -45,7 +45,7 @@ impl Session {
         };
         std::fs::create_dir_all(&laptop).with_context(|| format!("cannot create {}", laptop.display()))?;
         std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
-        let title = free_name(&dir, &chrono::Local::now().format("%Y-%m-%d %H.%M Set").to_string());
+        let title = free_name(&dir, &cdj_export::now().format("%Y-%m-%d %H.%M Set").to_string());
         let (recorder, tap) = Recorder::start(RecordOptions {
             dir: dir.clone(),
             fallback: laptop,
@@ -111,13 +111,21 @@ impl Session {
             None => mix,
         });
         match recorder.stop() {
-            Ok(files) => {
+            Ok((files, problem)) => {
+                if let Some(p) = problem {
+                    self.notice(p);
+                }
                 let Some(last) = files.last() else { return self.error("The recording is empty.") };
                 let dir = last.path.parent().unwrap_or(Path::new("")).to_path_buf();
                 let sheet = tracklist.cue_sheet(&title, &files, sample_rate);
                 let written = std::fs::write(dir.join(format!("{title}.cue")), sheet)
                     .and_then(|()| std::fs::write(dir.join(format!("{title}.txt")), tracklist.text()));
+                let mut all: Vec<_> = files.iter().map(|f| f.path.clone()).collect();
+                all.extend(["cue", "txt"].map(|e| dir.join(format!("{title}.{e}"))));
+                self.emit(Event::Recorded { files: all });
                 match written {
+                    // A page shows its recordings in a list; where they are means nothing to the user.
+                    Ok(()) if cfg!(target_os = "wasi") => self.notice(format!("Recording finished: {title}")),
                     Ok(()) => self.notice(format!("Recording saved: {}", last.path.display())),
                     Err(e) => self.error(format!("The recording is saved, but its track list is not: {e}")),
                 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from './app.svelte'
   import Art from './Art.svelte'
+  import Bpm from './Bpm.svelte'
   import Fader from './Fader.svelte'
   import { clock } from './format'
   import PlayCue from './PlayCue.svelte'
@@ -53,7 +54,7 @@
     </div>
   </div>
   <dl>
-    <div><dt>BPM</dt><dd>{t?.row.bpm?.toFixed(1) ?? '–'}</dd></div>
+    <div><dt>BPM</dt><dd class="bpm"><Bpm track={id} shown={t?.row.bpm?.toFixed(1) ?? ''} own={t?.row.bpm} onset={(bpm) => app.call('set_track_bpm', { id, bpm })} /></dd></div>
     <div><dt>Key</dt><dd>{t?.row.camelot ?? '–'}</dd></div>
     <div><dt>Meter</dt><dd>{t?.row.meter ?? '–'}</dd></div>
   </dl>
@@ -77,5 +78,7 @@
   dl { display: flex; gap: 18px; margin: 0; }
   dl div { min-width: 40px; }
   dt, small { font-size: 10.5px; color: var(--muted); }
+  .bpm { width: 64px; margin-left: -3px; }
+  .bpm :global(*) { text-align: left; }
   dd { margin: 2px 0 0; font-size: 17px; }
 </style>

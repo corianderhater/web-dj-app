@@ -31,7 +31,7 @@ struct Listed {
     descending: bool,
     /// Rows changed on the connection so far; any later change makes this list stale.
     changes: u64,
-    ids: Vec<Item>,
+    ids: Vec<Line>,
 }
 
 /// A line of a list: the track, and its entry if the list is a playlist. A playlist can
@@ -61,6 +61,8 @@ pub struct TrackRow {
     pub tags: Vec<i64>,
     /// The playlist entry this row stands for.
     pub entry: Option<i64>,
+    /// Its place in the list, counted from 1, whatever the list is sorted by.
+    pub number: u32,
 }
 
 /// Which list the browser shows.
@@ -85,6 +87,22 @@ pub struct Query {
     pub descending: bool,
     pub offset: u32,
     pub limit: u32,
+}
+
+/// Where to put lines of a list. A line is a playlist entry, or a track in other lists.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    Before(i64),
+    After(i64),
+    /// The first of them gets this number.
+    Number(u32),
+}
+
+struct Line {
+    track: i64,
+    entry: Option<i64>,
+    number: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -148,7 +166,7 @@ impl Library {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d)?;
         }
-        Self::init(Connection::open(path).with_context(|| format!("cannot open the library {}", path.display()))?)
+        Self::init(rekordbox::open_database(path).with_context(|| format!("cannot open the library {}", path.display()))?)
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -156,7 +174,9 @@ impl Library {
     }
 
     fn init(db: Connection) -> Result<Self> {
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        // WAL needs memory that is shared through a file, which browsers do not have.
+        db.execute_batch(if cfg!(target_os = "wasi") { "PRAGMA journal_mode=DELETE;" } else { "PRAGMA journal_mode=WAL;" })?;
+        db.execute_batch(" PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
         store::migrate(&db)?;
         Ok(Self { db: Mutex::new(db), listed: Mutex::default() })
     }
@@ -240,6 +260,11 @@ impl Library {
             "UPDATE OR IGNORE tracks SET path = ? || substr(path, ?) WHERE device IS NULL AND path >= ? AND path < ?",
             params![new, low.chars().count() as i64 + 1, low, high],
         )?;
+        // The order of the lists of this folder and those in it.
+        tx.execute(
+            "UPDATE OR IGNORE list_order SET list = 'folder:' || ? || substr(list, ?) WHERE list >= 'folder:' || ? AND list < 'folder:' || ?",
+            params![new, low.chars().count() as i64 + 8, low, high],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -254,7 +279,7 @@ impl Library {
             q.query_map(params![low, high], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
                 .collect::<rusqlite::Result<_>>()?
         };
-        for e in walkdir::WalkDir::new(folder).follow_links(true).into_iter().filter_map(Result::ok) {
+        for e in walkdir::WalkDir::new(folder).follow_links(!cfg!(target_os = "wasi")).into_iter().filter_map(Result::ok) {
             let p = e.path();
             if !decode::is_audio_file(p) {
                 continue;
@@ -408,7 +433,7 @@ impl Library {
                 .iter()
                 .skip(q.offset as usize)
                 .take(limit as usize)
-                .map(|(id, entry)| st.query_row([id], row).map(|r| TrackRow { entry: *entry, ..r }))
+                .map(|l| st.query_row([l.track], row).map(|r| TrackRow { entry: l.entry, number: l.number, ..r }))
                 .collect::<rusqlite::Result<_>>()?;
             Ok(Page { total: ids.len() as u32, rows })
         })
@@ -418,10 +443,10 @@ impl Library {
     /// Unlike in `query`, a `limit` of 0 means no limit.
     pub fn items(&self, q: &Query) -> Result<Vec<Item>> {
         let limit = if q.limit == 0 { usize::MAX } else { q.limit as usize };
-        self.listed(q, |_, ids| Ok(ids.iter().skip(q.offset as usize).take(limit).copied().collect()))
+        self.listed(q, |_, ids| Ok(ids.iter().skip(q.offset as usize).take(limit).map(|l| (l.track, l.entry)).collect()))
     }
 
-    fn listed<T>(&self, q: &Query, f: impl FnOnce(&Connection, &[Item]) -> Result<T>) -> Result<T> {
+    fn listed<T>(&self, q: &Query, f: impl FnOnce(&Connection, &[Line]) -> Result<T>) -> Result<T> {
         let mut listed = self.listed.lock().unwrap_or_else(|e| e.into_inner());
         let db = self.db();
         let changes = db.total_changes();
@@ -669,25 +694,47 @@ impl Library {
         Ok(tx.commit()?)
     }
 
-    /// Puts entries in front of the entry `before`, or at the end. They keep their order.
-    pub fn move_in_playlist(&self, id: i64, entries: &[i64], before: Option<i64>) -> Result<()> {
-        self.own(id)?;
+    /// Moves lines within a list, which keep their order among themselves. `lines` are
+    /// entries of a playlist, or tracks of any other list. On a stick nothing changes.
+    pub fn move_in_list(&self, view: &View, tags: &[i64], lines: &[i64], to: Place) -> Result<()> {
+        // Only a list of tags is a list of its own. In others they hide some of the lines.
+        let tags = if *view == View::All { tags.to_vec() } else { vec![] };
         let mut db = self.db();
         let tx = db.transaction()?;
-        let all: Vec<i64> = tx
-            .prepare("SELECT rowid FROM playlist_items WHERE playlist_id = ? ORDER BY position")?
-            .query_map([id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let moving: HashSet<i64> = entries.iter().copied().collect();
-        // `before` may be one of the moved entries, so its place is found first.
-        let at = before.and_then(|b| all.iter().position(|e| *e == b)).unwrap_or(all.len());
-        let stay = |part: &[i64]| part.iter().copied().filter(|e| !moving.contains(e)).collect::<Vec<_>>();
-        let moved = all.iter().copied().filter(|e| moving.contains(e)).collect();
-        let order = [stay(&all[..at]), moved, stay(&all[at..])].concat();
-        {
-            let mut st = tx.prepare("UPDATE playlist_items SET position = ? WHERE rowid = ?")?;
-            for (i, e) in order.iter().enumerate() {
-                st.execute([i as i64 + 1, *e])?;
+        let all: Vec<i64> = list(&tx, &Query { view: view.clone(), tags: tags.clone(), ..Default::default() })?
+            .into_iter()
+            .map(|l| l.entry.unwrap_or(l.track))
+            .collect();
+        let moving: HashSet<i64> = lines.iter().copied().collect();
+        let (moved, mut order): (Vec<i64>, Vec<i64>) = all.iter().partition(|l| moving.contains(l));
+        // The line it is put beside may be one of the moved ones, so those before it count.
+        let beside = |line: i64, more: usize| {
+            let at = all.iter().position(|l| *l == line).context("the list has changed, try again")? + more;
+            anyhow::Ok(all[..at].iter().filter(|l| !moving.contains(l)).count())
+        };
+        let at = match to {
+            Place::Before(l) => beside(l, 0)?,
+            Place::After(l) => beside(l, 1)?,
+            Place::Number(n) => (n.max(1) as usize - 1).min(order.len()),
+        };
+        order.splice(at..at, moved);
+        if order == all {
+            return Ok(());
+        }
+        let places = order.iter().enumerate().map(|(i, l)| (i as i64 + 1, *l));
+        if let View::Playlist { .. } = view {
+            let mut st = tx.prepare("UPDATE playlist_items SET position = ?1 WHERE rowid = ?2 AND position <> ?1")?;
+            for (n, l) in places {
+                st.execute([n, l])?;
+            }
+        } else {
+            let name = order_name(view, &tags);
+            let mut st = tx.prepare(
+                "INSERT INTO list_order VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO UPDATE SET position = ?3 WHERE position <> ?3",
+            )?;
+            for (n, l) in places {
+                st.execute(params![name, l, n])?;
             }
         }
         Ok(tx.commit()?)
@@ -820,8 +867,12 @@ impl Library {
 
     /// Takes the tag off all tracks.
     pub fn delete_tag(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM tags WHERE id = ?", [id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM tags WHERE id = ?", [id])?;
+        // The order of the lists that asked for it.
+        tx.execute("DELETE FROM list_order WHERE list LIKE 'tags:%' AND ',' || substr(list, 6) || ',' LIKE '%,' || ? || ',%'", [id])?;
+        Ok(tx.commit()?)
     }
 
     pub fn set_tag(&self, id: i64, tracks: &[i64], on: bool) -> Result<()> {
@@ -867,6 +918,7 @@ fn row(r: &Row) -> rusqlite::Result<TrackRow> {
         source: r.get(14)?,
         tags: r.get::<_, Option<String>>(15)?.unwrap_or_default().split(',').filter_map(|t| t.parse().ok()).collect(),
         entry: None,
+        number: 0,
     })
 }
 
@@ -938,16 +990,40 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-/// All lines of the asked-for list, in order.
-fn list(db: &Connection, q: &Query) -> Result<Vec<Item>> {
+const TAGGED: &str = "EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = t.id AND g.tag_id = ?)";
+
+/// What the order of a list that is not a playlist is saved under.
+fn order_name(view: &View, tags: &[i64]) -> String {
+    match view {
+        View::All if tags.is_empty() => "all".into(),
+        View::All => {
+            let mut t = tags.to_vec();
+            t.sort_unstable();
+            t.dedup();
+            format!("tags:{}", t.iter().map(i64::to_string).collect::<Vec<_>>().join(","))
+        }
+        View::Folder { path } => format!("folder:{}", prefix_range(Path::new(path)).0),
+        View::Device { key } => format!("device:{key}"),
+        View::Playlist { id } => format!("playlist:{id}"),
+    }
+}
+
+/// All lines of the asked-for list, in order. They are numbered before the search and the
+/// tags hide some of them, so that a track has the same number however it is looked for.
+fn list(db: &Connection, q: &Query) -> Result<Vec<Line>> {
     let mut from = "FROM tracks t".to_string();
     let mut cond = vec!["1".to_string()];
     let mut args: Vec<rusqlite::types::Value> = vec![];
     let mut entry = "NULL";
-    let mut order = "t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.track_number, t.title COLLATE NOCASE";
+    let mut order = "o.position IS NULL, o.position, t.artist COLLATE NOCASE, t.album COLLATE NOCASE, t.track_number, t.title COLLATE NOCASE";
     match &q.view {
         // A tag is asked for across everything, tracks on sticks included.
-        View::All if !q.tags.is_empty() => {}
+        View::All if !q.tags.is_empty() => {
+            for tag in &q.tags {
+                cond.push(TAGGED.into());
+                args.push((*tag).into());
+            }
+        }
         View::All => cond.push("t.device IS NULL".into()),
         View::Folder { path } => {
             let (low, high) = prefix_range(Path::new(path));
@@ -963,11 +1039,18 @@ fn list(db: &Connection, q: &Query) -> Result<Vec<Item>> {
             cond.push("i.playlist_id = ?".into());
             args.push((*id).into());
             entry = "i.rowid";
-            order = "i.position";
+            order = "i.position, i.rowid";
         }
     }
-    for tag in &q.tags {
-        cond.push("EXISTS (SELECT 1 FROM track_tags g WHERE g.track_id = t.id AND g.tag_id = ?)".into());
+    if !matches!(q.view, View::Playlist { .. }) {
+        // Tracks without a place are new. They go to the end.
+        from.push_str(" LEFT JOIN list_order o ON o.list = ? AND o.track_id = t.id");
+        args.insert(0, order_name(&q.view, &q.tags).into());
+    }
+    let list = cond.join(" AND ");
+    let mut cond = vec!["1".to_string()];
+    for tag in q.tags.iter().filter(|_| q.view != View::All) {
+        cond.push(TAGGED.into());
         args.push((*tag).into());
     }
     for word in fold(&q.text).split_whitespace() {
@@ -986,11 +1069,14 @@ fn list(db: &Connection, q: &Query) -> Result<Vec<Item>> {
         "key" => "t.key",
         "duration" => "t.duration",
         "added" => "t.id",
-        _ => "",
+        _ => "l.n",
     };
     let dir = if q.descending { "DESC" } else { "ASC" };
-    let order = if column.is_empty() { order.to_string() } else { format!("{column} IS NULL, {column} {dir}, {order}") };
     let cond = cond.join(" AND ");
-    let mut st = db.prepare(&format!("SELECT t.id, {entry} {from} WHERE {cond} ORDER BY {order}"))?;
-    Ok(st.query_map(params_from_iter(&args), |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    let mut st = db.prepare(&format!(
+        "WITH l AS (SELECT t.id AS id, {entry} AS entry, ROW_NUMBER() OVER (ORDER BY {order}) AS n {from} WHERE {list})
+         SELECT l.id, l.entry, l.n FROM l JOIN tracks t ON t.id = l.id WHERE {cond} ORDER BY {column} IS NULL, {column} {dir}, l.n"
+    ))?;
+    let line = |r: &Row| Ok(Line { track: r.get(0)?, entry: r.get(1)?, number: r.get(2)? });
+    Ok(st.query_map(params_from_iter(&args), line)?.collect::<rusqlite::Result<_>>()?)
 }

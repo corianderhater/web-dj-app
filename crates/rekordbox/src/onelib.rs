@@ -20,6 +20,20 @@ fn passphrase() -> Vec<u8> {
     OBFUSCATED_KEY.iter().map(|b| b - 1).collect()
 }
 
+/// WASI has no folder for temporary files of its own; the browser version provides /tmp.
+fn temp_dir() -> std::io::Result<tempfile::TempDir> {
+    if cfg!(target_os = "wasi") { tempfile::tempdir_in("/tmp") } else { tempfile::tempdir() }
+}
+
+/// Opens an SQLite file. Browsers have no file locks; there the app makes sure that a file
+/// is open only once.
+pub fn open_database(path: &Path) -> rusqlite::Result<Connection> {
+    #[cfg(target_os = "wasi")]
+    return Connection::open_with_flags_and_vfs(path, Default::default(), "unix-none");
+    #[cfg(not(target_os = "wasi"))]
+    Connection::open(path)
+}
+
 /// A decrypted working copy. Changes reach the stick only through [`OneLib::save`].
 pub struct OneLib {
     pub conn: Connection,
@@ -28,8 +42,8 @@ pub struct OneLib {
 
 impl OneLib {
     pub fn create() -> Result<Self> {
-        let dir = tempfile::tempdir()?;
-        let conn = Connection::open(dir.path().join("plain.db"))?;
+        let dir = temp_dir()?;
+        let conn = open_database(&dir.path().join("plain.db"))?;
         let mut reserve = sqlcipher::RESERVE as std::ffi::c_int;
         // SAFETY: the handle is open, and this file control reads and writes one int.
         let rc = unsafe {
@@ -52,10 +66,10 @@ impl OneLib {
     pub fn open(path: &Path) -> Result<Self> {
         let file = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
         let plain = sqlcipher::decrypt(&file, &passphrase())?;
-        let dir = tempfile::tempdir()?;
+        let dir = temp_dir()?;
         let copy = dir.path().join("plain.db");
         std::fs::write(&copy, plain)?;
-        let conn = Connection::open(copy)?;
+        let conn = open_database(&copy)?;
         conn.execute_batch(NO_FOREIGN_KEYS)?;
         Ok(Self { conn, dir })
     }

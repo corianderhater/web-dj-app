@@ -1,3 +1,4 @@
+use crate::FX_PARAMS;
 use core_model::{CompiledGrid, Ratio};
 use decode::PcmTrack;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,90 @@ pub enum FxKind {
     Flanger,
     Gate,
     Filter,
+    Phaser,
+    Chorus,
+    /// Repeats the last beat, in time.
+    Roll,
+    Drive,
+    Crush,
+}
+
+impl FxKind {
+    pub const ALL: [Self; 11] = [
+        Self::None,
+        Self::Echo,
+        Self::Reverb,
+        Self::Flanger,
+        Self::Gate,
+        Self::Filter,
+        Self::Phaser,
+        Self::Chorus,
+        Self::Roll,
+        Self::Drive,
+        Self::Crush,
+    ];
+
+    /// Name in actions, the same as in JSON.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Echo => "echo",
+            Self::Reverb => "reverb",
+            Self::Flanger => "flanger",
+            Self::Gate => "gate",
+            Self::Filter => "filter",
+            Self::Phaser => "phaser",
+            Self::Chorus => "chorus",
+            Self::Roll => "roll",
+            Self::Drive => "drive",
+            Self::Crush => "crush",
+        }
+    }
+
+    /// Amount and knobs an effect starts with. The UI names the knobs in ui/src/lib/fx.ts.
+    pub fn defaults(self) -> (f32, [f32; FX_PARAMS]) {
+        match self {
+            Self::None => (0.5, [0.5; FX_PARAMS]),
+            // Feedback, tone, spread.
+            Self::Echo => (0.5, [0.55, 0.5, 0.25]),
+            // Decay, tone, pre-delay.
+            Self::Reverb => (0.5, [0.5, 0.6, 0.3]),
+            // Feedback, depth, spread.
+            Self::Flanger => (0.6, [0.5, 0.6, 0.25]),
+            // Open share, soft edges, swing.
+            Self::Gate => (1.0, [0.5, 0.2, 0.0]),
+            // Depth, resonance, low/band/high.
+            Self::Filter => (1.0, [0.7, 0.4, 0.0]),
+            // Feedback, depth, spread.
+            Self::Phaser => (0.8, [0.5, 0.7, 0.25]),
+            // Depth, tone, spread.
+            Self::Chorus => (0.6, [0.5, 0.8, 0.5]),
+            // Fading, tone, length of each repeat.
+            Self::Roll => (1.0, [0.0, 1.0, 1.0]),
+            // Drive, tone, clean bass.
+            Self::Drive => (0.6, [0.4, 0.75, 0.4]),
+            // Fewer bits, tone, fewer samples.
+            Self::Crush => (0.6, [0.5, 0.9, 0.4]),
+        }
+    }
+}
+
+/// The side of the crossfader a deck is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    A,
+    /// Heard wherever the crossfader is.
+    #[default]
+    Thru,
+    B,
+}
+
+impl Side {
+    /// Odd decks on the left, even ones on the right.
+    pub fn usual(deck: DeckId) -> Self {
+        if deck.is_multiple_of(2) { Self::A } else { Self::B }
+    }
 }
 
 pub enum Command {
@@ -73,7 +158,13 @@ pub enum Command {
     Keylock(DeckId, bool),
     Quantise(DeckId, bool),
     Sync(DeckId, SyncMode),
+    /// The other decks follow this one, from when it plays until it stops.
+    /// Sent again while it waits: do not take over after all.
     Leader(DeckId),
+    /// The clock leads instead of a deck, or no longer does.
+    ClockLeader(bool),
+    /// Tempo of the clock, which leads from then on.
+    ClockBpm(f64),
     /// Level matching gain of the loaded track.
     AutoGain(DeckId, f32),
     Trim(DeckId, f32),
@@ -82,13 +173,16 @@ pub enum Command {
     Filter(DeckId, f32),
     Fader(DeckId, f32),
     Pfl(DeckId, bool),
-    Fx { deck: DeckId, kind: FxKind },
+    /// Effects are addressed by deck and unit.
+    Fx(DeckId, usize, FxKind),
     /// Effect length in the track's own pulses.
-    FxBeats(DeckId, f64),
-    FxWet(DeckId, f32),
-    FxParam(DeckId, f32),
-    /// -1 (deck 1) .. 1 (deck 2).
+    FxBeats(DeckId, usize, f64),
+    FxWet(DeckId, usize, f32),
+    /// Deck, unit, knob, value.
+    FxParam(DeckId, usize, usize, f32),
+    /// -1 (side A) .. 1 (side B).
     Crossfader(f32),
+    Side(DeckId, Side),
     /// Use the steep curve for cutting.
     CrossfaderCut(bool),
     Master(f32),

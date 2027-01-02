@@ -148,7 +148,7 @@ impl Session {
             self.send(Command::SetCue(d, start));
             self.send(Command::Seek(d, start));
             st.decks[d].loading = false;
-            st.decks[d].fx_sent = 0.0;
+            st.decks[d].fx_sent = Default::default();
             st.decks[d].track.replace(Loaded {
                 row,
                 hash: r.hash,
@@ -186,9 +186,11 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn eject(&self, d: usize) {
+    /// Returns whether the deck let go of its track.
+    pub(crate) fn eject(&self, d: usize) -> bool {
         if self.shared().playing(d) && self.shared().gain(d) > 0.01 {
-            return self.error(format!("Deck {} is playing.", d + 1));
+            self.error(format!("Deck {} is playing.", d + 1));
+            return false;
         }
         let old = {
             let mut st = self.state();
@@ -200,6 +202,7 @@ impl Session {
         self.send(Command::Unload(d));
         drop(old);
         self.emit_deck(d);
+        true
     }
 
     fn auto_gain(&self, on: bool, a: &Analysis) -> f32 {

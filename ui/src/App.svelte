@@ -3,9 +3,10 @@
   import { learnPick } from './lib/act'
   import { app } from './lib/app.svelte'
   import Deck from './lib/Deck.svelte'
+  import DeckTabs from './lib/DeckTabs.svelte'
   import Export from './lib/Export.svelte'
   import { keydown, keyup, releaseAll } from './lib/keys'
-  import { layout } from './lib/layout.svelte'
+  import { DECKS, layout } from './lib/layout.svelte'
   import Library from './lib/Library.svelte'
   import Mix from './lib/Mix.svelte'
   import Mixer from './lib/Mixer.svelte'
@@ -37,12 +38,21 @@
     }
   })
 
+  // A controller can start decks that have no tab. What is heard has to be on screen.
+  $effect(() => {
+    for (const d of DECKS) if (app.frame.decks[d].playing) layout.add(d)
+  })
+
   const MIN = { waves: 96, decks: 120, library: 120 }
   /** Heights chosen with the splitters; `null` is the default. The library gets the rest. */
   let waves = $state(Number(localStorage.getItem('waves')) || null)
   let decks = $state(Number(localStorage.getItem('decks')) || null)
   let wavesNow = $state(0)
   let decksNow = $state(0)
+  /** Height the decks need, and whether that would push the library off the screen. */
+  let sides = $state([0, 0])
+  let screen = $state(window.innerHeight)
+  const cut = $derived(!!decks || Math.max(...sides) > screen - 290)
   let main = $state<HTMLElement>()
   let deckRow = $state<HTMLElement>()
   $effect(() => {
@@ -73,11 +83,11 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} onkeyup={keyup} onblur={releaseAll} onpointerdowncapture={learnPick} oncontextmenu={(e) => e.preventDefault()} ondragover={refuse} ondrop={refuse} />
+<svelte:window bind:innerHeight={screen} onkeydown={keydown} onkeyup={keyup} onblur={releaseAll} onpointerdowncapture={learnPick} oncontextmenu={(e) => e.preventDefault()} ondragover={refuse} ondrop={refuse} />
 
 {#if theme.key === 'water'}<Water />{/if}
 {#if app.ready}
-  <div class={['app', layout.mode]} bind:this={main} style:--waves={waves ? `${waves}px` : null}>
+  <div class={['app', layout.mode, { many: layout.decks.length > 2 }]} bind:this={main} style:--waves={waves ? `${waves}px` : null}>
     <TopBar onsettings={() => (settings = true)} />
     {#if app.learning}
       <div class="learnbar" role="status">
@@ -94,10 +104,14 @@
     {:else}
       <div class="wavebox" bind:clientHeight={wavesNow}><Waveforms /></div>
       <Splitter label="Resize the waveforms" value={wavesNow} drag={dragWaves} onreset={() => (waves = null)} />
-      <div class={['decks', { cut: decks }]} bind:this={deckRow} bind:clientHeight={decksNow} style:--decks={decks ? `${decks}px` : null}>
-        <Deck d={0} />
-        <Mixer />
-        <Deck d={1} />
+      <div class={['decks', { cut }]} bind:this={deckRow} bind:clientHeight={decksNow} style:--decks={decks ? `${decks}px` : null}>
+        {#each [0, 1] as const as side (side)}
+          {#if side}<Mixer />{/if}
+          <div class="side" bind:clientHeight={sides[side]}>
+            <DeckTabs {side} />
+            {#key layout.open[side]}<Deck d={layout.open[side]} />{/key}
+          </div>
+        {/each}
       </div>
       <Splitter label="Resize the library" value={decksNow} drag={dragDecks} onreset={() => { waves = null; decks = null }} />
     {/if}
@@ -122,8 +136,9 @@
 <style>
   .app {
     height: 100%; display: grid; grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(96px, var(--waves, clamp(110px, 52vh - 250px, 300px))) auto auto auto minmax(120px, 1fr);
+    grid-template-rows: auto auto minmax(96px, var(--waves, var(--waves-usual, clamp(110px, 52vh - 250px, 300px)))) auto auto auto minmax(120px, 1fr);
   }
+  .app.many { --waves-usual: clamp(170px, 56vh - 250px, 380px); }
   .app.preview { grid-template-rows: auto auto auto minmax(120px, 1fr); }
   .app > :global(.player) { grid-row: 3; }
   /* The playlist of a mix covers the library only, so the decks stay in reach. */
@@ -132,7 +147,10 @@
   .app > :global(.mix) { z-index: 5; }
   .app > :global(.mix) { z-index: 5; }
   .decks { grid-row: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1px; background: var(--line); }
-  .decks.cut { max-height: var(--decks); overflow: hidden auto; }
+  .side { display: flex; flex-direction: column; min-width: 0; }
+  .side > :global(.deck) { flex: 1 0 auto; }
+  /* The decks may not push the library off the screen. */
+  .decks.cut { max-height: var(--decks, calc(100vh - 290px)); overflow: hidden auto; }
   /* The meter list hangs out of the deck and needs the room. */
   .decks.cut:has(:global(.popover)) { max-height: none; overflow: visible; }
   .wavebox { grid-row: 3; display: grid; min-height: 0; }

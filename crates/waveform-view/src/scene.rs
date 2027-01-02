@@ -1,6 +1,7 @@
 use core_model::{CompiledGrid, Cue, CueKind, Grid, Ratio, WAVEFORM_RATE, next_shared_downbeat};
 use serde::Deserialize;
 
+pub const DECKS: usize = 16;
 pub const RULER: f32 = 30.0;
 /// Room above and below a waveform for markers.
 const PAD: f32 = 12.0;
@@ -13,10 +14,9 @@ pub struct Palette {
     /// Playhead and beats: white on dark themes, dark on light ones.
     pub line: [f32; 3],
     pub shared: [f32; 3],
-    pub deck1: [f32; 3],
-    pub deck2: [f32; 3],
-    pub low1: [f32; 3],
-    pub low2: [f32; 3],
+    /// One per deck; they start again when there are more decks.
+    pub deck: Vec<[f32; 3]>,
+    pub low: Vec<[f32; 3]>,
     pub mid: [f32; 3],
     pub high: [f32; 3],
 }
@@ -28,10 +28,8 @@ impl Default for Palette {
             ruler: [0.07, 0.08, 0.1],
             line: [1.0; 3],
             shared: [0.24, 0.88, 0.6],
-            deck1: [0.31, 0.76, 1.0],
-            deck2: [1.0, 0.62, 0.26],
-            low1: [0.10, 0.36, 0.95],
-            low2: [0.92, 0.32, 0.12],
+            deck: vec![[0.31, 0.76, 1.0], [1.0, 0.62, 0.26], [0.72, 0.58, 1.0], [1.0, 0.5, 0.74]],
+            low: vec![[0.10, 0.36, 0.95], [0.92, 0.32, 0.12], [0.45, 0.28, 0.88], [0.80, 0.18, 0.48]],
             mid: [0.96, 0.70, 0.30],
             high: [0.97, 0.97, 1.0],
         }
@@ -40,12 +38,16 @@ impl Default for Palette {
 
 impl Palette {
     fn deck(&self, d: usize) -> [f32; 3] {
-        if d == 0 { self.deck1 } else { self.deck2 }
+        nth(&self.deck, d)
     }
 
     pub fn low(&self, d: usize) -> [f32; 3] {
-        if d == 0 { self.low1 } else { self.low2 }
+        nth(&self.low, d)
     }
+}
+
+fn nth(colors: &[[f32; 3]], d: usize) -> [f32; 3] {
+    colors.get(d % colors.len().max(1)).copied().unwrap_or([0.5; 3])
 }
 
 /// A filled rectangle in CSS pixels.
@@ -81,7 +83,7 @@ pub struct DeckFrame {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Frame {
-    pub decks: [DeckFrame; 2],
+    pub decks: [DeckFrame; DECKS],
     pub leader: Option<usize>,
     pub latency_ms: f64,
 }
@@ -123,7 +125,10 @@ struct Deck {
 
 pub struct Scene {
     pub palette: Palette,
-    decks: [Deck; 2],
+    decks: [Deck; DECKS],
+    /// Decks on screen from top to bottom, and how many of them are above the ruler.
+    order: Vec<usize>,
+    above: usize,
     leader: Option<usize>,
     pub width: f32,
     pub height: f32,
@@ -133,11 +138,28 @@ pub struct Scene {
 
 impl Default for Scene {
     fn default() -> Self {
-        Self { palette: Palette::default(), decks: Default::default(), leader: None, width: 1.0, height: 1.0, zoom: 8.0 }
+        Self { palette: Palette::default(), decks: Default::default(), order: vec![0, 1], above: 1, leader: None, width: 1.0, height: 1.0, zoom: 8.0 }
     }
 }
 
 impl Scene {
+    /// Chooses the decks above and below the ruler, both from top to bottom.
+    pub fn show(&mut self, above: &[usize], below: &[usize]) {
+        self.order = above.iter().chain(below).copied().filter(|&d| d < DECKS).collect();
+        self.above = above.iter().filter(|&&d| d < DECKS).count();
+    }
+
+    /// The deck under a point of the canvas.
+    pub fn deck_at(&self, y: f32) -> usize {
+        let hit = |d: &&usize| self.strip_box(**d).is_some_and(|(top, h)| y >= top && y < top + h);
+        // The ruler belongs to nobody; a press on it goes to the deck above.
+        self.order.iter().find(hit).or(self.order.get(self.above.saturating_sub(1))).copied().unwrap_or(0)
+    }
+
+    fn upper(&self, d: usize) -> bool {
+        self.order[..self.above].contains(&d)
+    }
+
     pub fn set_track(&mut self, d: usize, columns: usize) {
         self.decks[d].columns = columns;
         self.decks[d].clock = Clock::default();
@@ -173,9 +195,15 @@ impl Scene {
         if r > 0.05 { r } else { 1.0 }
     }
 
-    fn strip_box(&self, d: usize) -> (f32, f32) {
-        let h = ((self.height - RULER) / 2.0).max(1.0);
-        (if d == 0 { 0.0 } else { h + RULER }, h)
+    /// Top and height of a deck's strip, if it is on screen.
+    fn strip_box(&self, d: usize) -> Option<(f32, f32)> {
+        let at = self.order.iter().position(|&o| o == d)?;
+        let h = self.strip_height();
+        Some((at as f32 * h + if at < self.above { 0.0 } else { RULER }, h))
+    }
+
+    fn strip_height(&self) -> f32 {
+        ((self.height - RULER) / self.order.len().max(1) as f32).max(1.0)
     }
 
     fn px_per_second(&self) -> f64 {
@@ -191,41 +219,56 @@ impl Scene {
         if self.decks[d].columns == 0 {
             return None;
         }
-        let (y, h) = self.strip_box(d);
+        let (y, h) = self.strip_box(d)?;
+        // In low strips the picture matters more than room for the markers, which lie on it.
+        let pad = PAD.min(h * 0.16);
         Some(Strip {
-            y: y + PAD,
-            height: (h - 2.0 * PAD).max(1.0),
+            y: y + pad,
+            height: (h - 2.0 * pad).max(1.0),
             first: self.time_at(d, 0.0, t) * WAVEFORM_RATE,
             per_px: self.speed(d) / self.px_per_second() * WAVEFORM_RATE,
         })
     }
 
-    /// Distances from now to the coming shared downbeats, in seconds, nearest first.
-    /// Empty unless the decks run at matching tempos.
+    /// Distances from now to the coming downbeats that all decks in time with the leader
+    /// share, in seconds, nearest first. Empty if none runs at a matching tempo.
     pub fn shared(&self, t: f64, count: usize) -> Vec<f64> {
-        let (a, b) = if self.leader == Some(1) { (1, 0) } else { (0, 1) };
-        let (la, fb) = (&self.decks[a], &self.decks[b]);
-        let (Some(lf), Some(ff)) = (la.frame, fb.frame) else { return vec![] };
-        // A looping deck does not get to its next bars.
-        if lf.loop_active || ff.loop_active {
+        let running = |d: &&Deck| {
+            // A looping deck does not get to its next bars.
+            d.clock.rate > 0.0 && !d.grid.is_empty() && d.frame.is_some_and(|f| !f.loop_active)
+        };
+        let a = self.leader.unwrap_or(0).min(DECKS - 1);
+        let Some(la) = Some(&self.decks[a]).filter(running) else { return vec![] };
+        let beats = |d: &Deck| d.grid.bpm_at(d.clock.now(t)) / 60.0 * d.clock.rate;
+        let ba = beats(la);
+        if ba <= 0.0 {
             return vec![];
         }
-        if la.clock.rate <= 0.0 || fb.clock.rate <= 0.0 || la.grid.is_empty() || fb.grid.is_empty() {
-            return vec![];
-        }
-        let (ta, tb) = (la.clock.now(t), fb.clock.now(t));
-        let beats = |g: &CompiledGrid, x: f64, r: f64| g.bpm_at(x) / 60.0 * r;
-        let (ba, bb) = (beats(&la.grid, ta, la.clock.rate), beats(&fb.grid, tb, fb.clock.rate));
-        // Unsynced decks at the same tempo by hand count as 1:1.
-        let r = ff.ratio.value();
-        if ba <= 0.0 || (bb / (ba * r) - 1.0).abs() > 0.004 {
-            return vec![];
-        }
-        let (mut pa, mut pb) = (la.grid.pulse_at(ta), fb.grid.pulse_at(tb));
+        // Grid, pulse now and ratio of every deck in time with the leader.
+        let mut others = self.decks.iter().enumerate().filter(|(i, d)| *i != a && running(d)).filter_map(|(_, d)| {
+            // Unsynced decks at the same tempo by hand count as 1:1.
+            let ratio = d.frame?.ratio;
+            let locked = (beats(d) / (ba * ratio.value()) - 1.0).abs() <= 0.004;
+            locked.then(|| (&d.grid, d.grid.pulse_at(d.clock.now(t)), ratio))
+        });
+        let Some((fg, mut pb, ratio)) = others.next() else { return vec![] };
+        let rest: Vec<_> = others.collect();
+        let r = ratio.value();
+        let mut pa = la.grid.pulse_at(la.clock.now(t));
         let (mut out, mut gone) = (vec![], 0.0);
-        while out.len() < count {
-            let Some(d) = next_shared_downbeat(&la.grid, pa, &fb.grid, pb, ff.ratio, 512.0) else { break };
-            out.push((gone + d) / ba);
+        // Meters that rarely meet are given up on after some tries.
+        for _ in 0..64 {
+            if out.len() == count {
+                break;
+            }
+            let Some(d) = next_shared_downbeat(&la.grid, pa, fg, pb, ratio, 512.0) else { break };
+            let meets = |(g, p, r): &(&CompiledGrid, f64, Ratio)| {
+                let there = p + (gone + d) * r.value();
+                (there - g.downbeat_before(there + 0.5)).abs() < 0.08
+            };
+            if rest.iter().all(meets) {
+                out.push((gone + d) / ba);
+            }
             // Step just past it and look for the one after.
             let step = d + 0.5;
             (pa, pb, gone) = (pa + step, pb + step * r, gone + step);
@@ -237,9 +280,9 @@ impl Scene {
         let mut q = Quads(Vec::with_capacity(512));
         let mid = self.width / 2.0;
         let pps = self.px_per_second();
-        for d in 0..2 {
+        for &d in &self.order {
             let k = &self.decks[d];
-            let (y, h) = self.strip_box(d);
+            let Some((y, h)) = self.strip_box(d) else { continue };
             let color = self.palette.deck(d);
             if k.columns == 0 {
                 continue;
@@ -247,8 +290,8 @@ impl Scene {
             let (now, speed) = (k.clock.now(t), self.speed(d));
             let x_of = |time: f64| ((time - now) / speed * pps) as f32 + mid;
             // The side facing the ruler.
-            let inner = if d == 0 { y + h - PAD } else { y };
-            let outer = if d == 0 { y } else { y + h - PAD };
+            let inner = if self.upper(d) { y + h - PAD } else { y };
+            let outer = if self.upper(d) { y } else { y + h - PAD };
 
             if let Some(f) = k.frame.filter(|f| f.loop_end > f.loop_start) {
                 let (a, b) = (x_of(f.loop_start), x_of(f.loop_end));
@@ -278,7 +321,7 @@ impl Scene {
             }
         }
         self.ruler(&mut q, t);
-        if self.decks.iter().any(|d| d.columns > 0) {
+        if self.order.iter().any(|&d| self.decks[d].columns > 0) {
             q.rect(mid - 1.0, 0.0, 2.0, self.height, self.palette.line, 0.95);
         }
         q.0
@@ -317,24 +360,26 @@ impl Scene {
                 q.rect(x - 1.0, inner + PAD * 0.3, 3.0, PAD * 0.4, self.palette.line, 0.6);
             } else if beats {
                 q.rect(x - 0.5, y + PAD, 1.0, h - PAD * 2.0, self.palette.line, 0.2);
-                q.rect(x - 0.5, if d == 0 { inner } else { inner + PAD - 3.0 }, 1.0, 3.0, self.palette.line, 0.4);
+                q.rect(x - 0.5, if self.upper(d) { inner } else { inner + PAD - 3.0 }, 1.0, 3.0, self.palette.line, 0.4);
             }
         }
         let _ = outer;
     }
 
     fn ruler(&self, q: &mut Quads, t: f64) {
-        let (_, h) = self.strip_box(0);
+        // Top of the ruler.
+        let h = self.above as f32 * self.strip_height();
         q.rect(0.0, h, self.width, RULER, self.palette.ruler, 1.0);
         let (mid, pps) = (self.width / 2.0, self.px_per_second());
-        for d in 0..2 {
+        for (row, &d) in self.order.iter().enumerate() {
             let k = &self.decks[d];
             if k.columns == 0 || k.grid.is_empty() {
                 continue;
             }
             let (now, speed) = (k.clock.now(t), self.speed(d));
-            let half = RULER / 2.0;
-            let y = if d == 0 { h } else { h + half };
+            let part = RULER / self.order.len() as f32;
+            let y = h + row as f32 * part;
+            let gap = (part * 0.14).min(2.0);
             let end = now + self.zoom * 0.5 * speed;
             let mut p = k.grid.downbeat_before(k.grid.pulse_at(now - self.zoom * 0.5 * speed));
             for _ in 0..2000 {
@@ -343,7 +388,7 @@ impl Scene {
                     break;
                 }
                 let x = ((time - now) / speed * pps) as f32 + mid;
-                q.rect(x - 1.0, y + 2.0, 2.0, half - 4.0, self.palette.deck(d), 0.8);
+                q.rect(x - 1.0, y + gap, 2.0, part - 2.0 * gap, self.palette.deck(d), 0.8);
                 p = k.grid.downbeat_after(p + 0.5);
             }
         }
@@ -406,7 +451,7 @@ mod tests {
         s.set_grid(0, &Grid::constant(0.0, 120.0, a));
         s.set_grid(1, &Grid::constant(0.0, 120.0, b));
         let one = Ratio::new(1, 1);
-        s.frame(&Frame { decks: [deck(10.0, 1.0, one), deck(10.0 * rate_b, rate_b, ratio)], leader: Some(0), latency_ms: 0.0 }, 0.0);
+        s.frame(&Frame { decks: [deck(10.0, 1.0, one), deck(10.0 * rate_b, rate_b, ratio)].into_iter().chain([deck(0.0, 0.0, one); DECKS]).take(DECKS).collect::<Vec<_>>().try_into().unwrap(), leader: Some(0), latency_ms: 0.0 }, 0.0);
         s
     }
 
@@ -421,6 +466,44 @@ mod tests {
         assert!(s.shared(0.0, 1)[0] < 2.1);
         // Different tempos never lock.
         assert!(scene(Meter::new(4, 4), Meter::new(4, 4), Ratio::new(1, 1), 1.03).shared(0.0, 1).is_empty());
+    }
+
+    #[test]
+    fn bars_meet_only_where_all_locked_decks_do() {
+        let one = Ratio::new(1, 1);
+        let mut s = scene(Meter::new(4, 4), Meter::new(3, 4), one, 1.0);
+        // From pulse 20, bars of 4 and 3 meet at 24 and 36; with bars of 5 only at 60.
+        assert!((s.shared(0.0, 2)[1] - 8.0).abs() < 1e-6);
+        s.set_track(2, 30000);
+        s.set_grid(2, &Grid::constant(0.0, 120.0, Meter::new(5, 4)));
+        let mut f = Frame { decks: [deck(10.0, 1.0, one); DECKS], leader: Some(0), latency_ms: 0.0 };
+        for d in &mut f.decks[3..] {
+            d.playing = false;
+        }
+        s.frame(&f, 0.0);
+        assert!((s.shared(0.0, 1)[0] - 20.0).abs() < 1e-6, "{:?}", s.shared(0.0, 1));
+        // A deck at another tempo has no say.
+        f.decks[2].rate = 1.05;
+        s.frame(&f, 0.0);
+        assert!((s.shared(0.0, 1)[0] - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn four_strips_around_the_ruler() {
+        let mut s = scene(Meter::new(4, 4), Meter::new(4, 4), Ratio::new(1, 1), 1.0);
+        s.set_track(3, 30000);
+        assert!(s.strip(3, 0.0).is_none(), "deck 4 is not on screen");
+        assert_eq!((s.deck_at(10.0), s.deck_at(320.0)), (0, 1));
+        s.show(&[2, 0], &[1, 3]);
+        // 330 high: 75 for each strip and 30 for the ruler.
+        assert_eq!([10.0, 80.0, 190.0, 300.0].map(|y| s.deck_at(y)), [2, 0, 1, 3]);
+        assert_eq!(s.strip(3, 0.0).unwrap().y, 255.0 + 12.0);
+        assert!(s.quads(0.0).iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 330.0));
+        // Three decks above the ruler and one below it.
+        s.show(&[4, 2, 0], &[1]);
+        assert_eq!([10.0, 80.0, 160.0, 240.0, 300.0].map(|y| s.deck_at(y)), [4, 2, 0, 0, 1]);
+        s.set_track(4, 30000);
+        assert!(s.strip(3, 0.0).is_none() && s.strip(4, 0.0).unwrap().y == 12.0);
     }
 
     #[test]

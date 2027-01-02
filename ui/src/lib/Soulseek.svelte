@@ -1,6 +1,10 @@
 <script lang="ts">
   import { app } from './app.svelte'
-  import { bytes, clock } from './format'
+  import { layout } from './layout.svelte'
+  import { bytes, clock, sound } from './format'
+  import { ios } from './device'
+  import Convert from './Convert.svelte'
+  import FolderDownload from './FolderDownload.svelte'
   import Shared from './Shared.svelte'
   import type { Download, Hit, PlaylistInfo } from './types'
 
@@ -14,6 +18,8 @@
   let remember = $state(true)
   let other = $state(false)
   let all = $state(false)
+  /** The file whose folder is open. */
+  let folderOf = $state.raw<Hit | null>(null)
 
   const good = (h: Hit) => h.quality === 'lossless' || h.quality === 'high'
   const hits = $derived(app.found?.hits ?? [])
@@ -46,19 +52,15 @@
   }
   const remove = (d: Download) => app.call('soulseek_remove', { id: d.id })
 
-  function sound(h: Hit) {
-    if (h.quality !== 'lossless') return `${h.format} ${h.bitrate ?? '?'}`
-    const detail = [h.bit_depth, h.sample_rate && h.sample_rate / 1000].filter(Boolean).join('/')
-    return `${h.format} ${detail}`
-  }
   const rate = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB/s` : `${Math.round(n / 1e3)} kB/s`)
   function progress(d: Download) {
     switch (d.state) {
       case 'waiting': return on ? 'Asking' : 'Waiting for a connection'
       case 'queued': return d.place ? `Number ${d.place} in the queue` : 'Waiting for the other user'
       case 'loading': return `${Math.floor((d.received / d.size) * 100)}%, ${rate(d.speed)}`
+      case 'converting': return 'Converting'
       case 'saving': return 'Saving'
-      case 'done': return 'In the library'
+      case 'done': return d.note ? `In the library. ${d.note}` : 'In the library'
       case 'failed': return d.error ?? 'Failed'
     }
   }
@@ -75,6 +77,7 @@
       <label title="Files under 320 kbps, or whose quality is not known"><input type="checkbox" bind:checked={all} /> Show lower quality too ({rest})</label>
     {/if}
     <div class="grow"></div>
+    {#if on && !ios}<Convert />{/if}
     {#if on}<span>Connected as {s.username}</span>
     {:else if v.state === 'connecting'}<span>Connecting</span>
     {:else if v.state === 'waiting'}<span class="warn">{v.error} Trying again soon.</span>{/if}
@@ -108,7 +111,7 @@
       </form>
     {:else}
       <div class="tr th">
-        <span>File</span><span>Folder</span><span>Quality</span><span class="num">Time</span><span class="num">Size</span><span>User</span><span>Can send</span><span></span>
+        <span>File</span><span>Folder</span><span>Quality</span><span class="num">Time</span><span class="num">Size</span><span>User</span><span>Can send</span><span></span><span></span>
       </div>
       <div class="scroll">
         {#each shown as h (key(h))}
@@ -124,6 +127,7 @@
             <span class="soft">{h.free_slot ? 'now' : 'later'}{h.speed ? `, ${rate(h.speed)}` : ''}</span>
             {#if d && d.state !== 'failed'}<span>{d.state === 'done' ? 'In the library' : d.state === 'loading' ? progress(d).split(',')[0] : 'On its way'}</span>
             {:else}<button disabled={h.blocked} title={h.blocked ? 'This computer cannot store a file with this name' : ''} onclick={() => download(h)}>Download</button>{/if}
+            <button disabled={!on} title="Choose from all the music in “{h.folder}”" onclick={() => (folderOf = h)} ondblclick={(e) => e.stopPropagation()}>Folder…</button>
           </div>
         {:else}
           <p class="empty">
@@ -144,7 +148,7 @@
         <div class="job">
           <span title={d.path}>{d.name}</span>
           <progress max={d.size || 1} value={d.received} aria-label="Progress of {d.name}"></progress>
-          <span class={d.state === 'failed' ? 'bad' : 'soft'} title={progress(d)}>{progress(d)}</span>
+          <span class={d.state === 'failed' ? 'bad' : d.note ? 'warn' : 'soft'} title={progress(d)}>{progress(d)}</span>
           <div class="row">
             {#if d.track !== null}
               {#if lists.length}
@@ -153,11 +157,11 @@
                   {#each lists as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
                 </select>
               {/if}
-              {#each [0, 1] as n (n)}<button onclick={() => app.load(n, d.track!)}>Deck {n + 1}</button>{/each}
+              {#each layout.decks as n (n)}<button onclick={() => app.load(n, d.track!)}>Deck {n + 1}</button>{/each}
             {/if}
             {#if d.state === 'failed'}<button onclick={() => app.call('soulseek_retry', { id: d.id })}>Try again</button>{/if}
             {#if d.state === 'done' || d.state === 'failed'}<button class="plain" aria-label="Take {d.name} off the list" title="Take off the list" onclick={() => remove(d)}>✕</button>
-            {:else}<button disabled={d.state === 'saving'} onclick={() => remove(d)}>Cancel</button>{/if}
+            {:else}<button disabled={d.state === 'saving' || d.state === 'converting'} onclick={() => remove(d)}>Cancel</button>{/if}
           </div>
         </div>
       {/each}
@@ -165,16 +169,18 @@
   {/if}
 </div>
 
+{#if folderOf}<FolderDownload hit={folderOf} onclose={() => (folderOf = null)} />{/if}
+
 <style>
   .online { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
-  .tools { display: flex; gap: 12px; align-items: center; padding: 6px 10px; color: var(--muted); white-space: nowrap; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 10px; color: var(--muted); white-space: nowrap; }
   .tools form { display: flex; gap: 6px; flex: 0 1 420px; }
   .tools input[type='search'] { flex: 1; min-width: 80px; }
   .tools > span { overflow: hidden; text-overflow: ellipsis; }
   .tools label, .check { display: flex; align-items: center; gap: 6px; }
   .grow { flex: 1; }
   .body { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
-  .tr { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 104px 50px 62px minmax(0, 1fr) 118px 104px; gap: 10px; align-items: center; height: 32px; padding: 0 12px; }
+  .tr { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 104px 50px 62px minmax(0, 1fr) 118px 90px 74px; gap: 10px; align-items: center; height: 32px; padding: 0 12px; }
   .th { height: 28px; padding-right: 23px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
   .tr span, .job > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .scroll { overflow-y: scroll; position: relative; }

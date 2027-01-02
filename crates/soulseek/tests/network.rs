@@ -47,6 +47,11 @@ fn search_and_download() {
     assert_eq!((hit.quality, hit.size), (Quality::Lossless, 3_000_000));
     assert_eq!(me.hits("some song").len(), 1, "the text file is not music");
 
+    me.ask_folder(&hit.user, &hit.path).unwrap();
+    let files = until("the folder", || me.folder(&hit.user, &hit.path));
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!((&files[0].path, files[0].size), (&hit.path, hit.size), "it can be asked for like the hit");
+
     let status = me.download(&hit.user, &hit.path, hit.size, &to).unwrap();
     until("the download", || match status.try_recv().ok()? {
         Status::Completed => Some(()),

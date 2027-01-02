@@ -2,7 +2,9 @@
   import { onMount } from 'svelte'
   import initWasm, { View } from '../wasm/waveform_view.js'
   import { app } from './app.svelte'
+  import { DECKS, layout } from './layout.svelte'
   import { theme } from './theme.svelte'
+  import type { DeckId } from './types'
 
   let host: HTMLDivElement
   let canvas = $state<HTMLCanvasElement>()
@@ -37,7 +39,11 @@
       size.observe(host)
       fit()
       ready = true
-      app.onFrame = (f) => view?.frame(JSON.stringify(f), performance.now())
+      app.onFrame = (f) => {
+        // The view compares decks. Under the clock, one that runs 1:1 with it stands for it.
+        const i = f.clock.leads ? f.decks.findIndex((d, i) => d.playing && d.ratio.num === d.ratio.den && app.snap.decks[i as DeckId].controls.sync.mode !== 'off') : -1
+        view?.frame(JSON.stringify(i < 0 ? f : { ...f, leader: i }), performance.now())
+      }
       let n = 0
       const loop = () => {
         raf = requestAnimationFrame(loop)
@@ -70,17 +76,22 @@
   }
 
   // One effect per input, so that a moved knob does not upload a waveform again.
-  for (const d of [0, 1] as const) {
+  for (const d of DECKS) {
     const track = $derived(app.snap.decks[d].track)
     const grid = $derived(track?.grid)
     const cues = $derived(track?.cues)
     const rate = $derived(app.snap.decks[d].controls.rate)
     const wave = $derived(app.waves[d])
-    $effect(() => { if (ready) view!.set_track(d, wave) })
+    $effect(() => { if (ready) view!.set_track(d, wave!) })
     $effect(() => { if (ready) view!.set_grid(d, JSON.stringify(grid ?? { sections: [] })) })
     $effect(() => { if (ready) view!.set_cues(d, JSON.stringify(cues ?? [])) })
     $effect(() => { if (ready) view!.set_idle_rate(d, rate) })
   }
+  /** Decks with a track, and those in front. Others would only take room from them. */
+  const strips = $derived(layout.tabs.map((t, side) => t.filter((d) => layout.open[side] === d || app.snap.decks[d].track)))
+  const above = $derived(strips[0]!.toReversed())
+  const below = $derived(strips[1]!)
+  $effect(() => { if (ready) view!.show(new Uint32Array(above), new Uint32Array(below)) })
   $effect(() => {
     const palette = theme.palette()
     if (ready) view!.set_palette(palette)
@@ -90,11 +101,11 @@
     if (ready) view!.set_zoom(zoom)
   })
 
-  let drag: { d: 0 | 1; x: number; from: number } | null = null
+  let drag: { d: DeckId; x: number; from: number } | null = null
   function down(e: PointerEvent) {
     if (e.button !== 0 || !view) return
     const r = host.getBoundingClientRect()
-    const d = e.clientY - r.top < r.height / 2 ? 0 : 1
+    const d = view.deck_at(e.clientY - r.top) as DeckId
     // Dragging a playing track would be heard by everybody.
     if (!app.snap.decks[d].track || app.frame.decks[d].playing) return
     host.setPointerCapture(e.pointerId)
@@ -114,12 +125,13 @@
 
 <div
   class="waves" bind:this={host} role="application" aria-label="Waveforms. Scroll to zoom, drag a stopped track to move it."
+  style:--ruler="calc((100% - 30px) * {above.length / (above.length + below.length)} + 15px)"
   onpointerdown={down} onpointermove={move} onpointerup={() => (drag = null)} onpointercancel={() => (drag = null)} onwheel={wheel}
 >
   {#key attempt}<canvas bind:this={canvas}></canvas>{/key}
   {#if error}<p>{error}</p>{/if}
-  {#if ready && !app.snap.decks[0].track && !app.snap.decks[1].track}
-    <p class="hint">Double-click a track in the list below to load it.</p>
+  {#if ready && layout.decks.every((d) => !app.snap.decks[d].track)}
+    <p class="hint">Drag a track from the list below onto a deck, or double-click it.</p>
   {/if}
   {#if shared >= 0}<div class="shared">bars meet in {shared.toFixed(1)} s</div>{/if}
   <div class="zoom">
@@ -133,9 +145,9 @@
   canvas { display: block; width: 100%; height: 100%; }
   p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; color: color-mix(in srgb, var(--wave-line) 65%, var(--wave-bg)); pointer-events: none; }
   .shared {
-    position: absolute; left: 10px; top: 50%; transform: translateY(-50%); padding: 1px 8px; border-radius: 10px;
+    position: absolute; left: 10px; top: var(--ruler); transform: translateY(-50%); padding: 1px 8px; border-radius: 10px;
     background: color-mix(in srgb, var(--wave-shared) 18%, var(--wave-bg)); color: var(--wave-shared); font-size: 12px; pointer-events: none;
   }
-  .zoom { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px; }
+  .zoom { position: absolute; right: 8px; top: var(--ruler); transform: translateY(-50%); display: flex; gap: 4px; }
   .zoom button { min-height: 22px; padding: 0 8px; }
 </style>

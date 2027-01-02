@@ -18,10 +18,18 @@ pub enum GridEdit {
     Downbeat,
     Shift { seconds: f64 },
     Scale { factor: f64 },
+    /// Of the section at the playhead.
     Bpm { bpm: f64 },
+    /// Of the first section, and of the others in proportion.
+    Tempo { bpm: f64 },
     Undo,
     /// Back to the analysed or Rekordbox grid.
     Reset,
+}
+
+fn check_bpm(bpm: f64) -> Result<()> {
+    ensure!((20.0..=600.0).contains(&bpm), "the tempo must be between 20 and 600");
+    Ok(())
 }
 
 impl Session {
@@ -45,7 +53,9 @@ impl Session {
         }
         let before = (t.analysis.grid.clone(), t.analysis.source);
         let g = &mut t.analysis.grid;
-        ensure!(!g.is_empty() || matches!(edit, GridEdit::Undo), "this track has no beatgrid yet");
+        // Where no beat was found, a tempo is enough to start with.
+        let from_nothing = !t.analysing && matches!(edit, GridEdit::Bpm { .. } | GridEdit::Tempo { .. });
+        ensure!(!g.is_empty() || from_nothing || matches!(edit, GridEdit::Undo), "this track has no beatgrid yet");
         match &edit {
             GridEdit::Meter { meter, from_here: false } => g.set_meter(meter.clone().sanitized()),
             GridEdit::Meter { meter, from_here: true } => g.set_meter_from(heard, meter.clone().sanitized()),
@@ -53,9 +63,16 @@ impl Session {
             GridEdit::Shift { seconds } => g.shift(seconds.clamp(-10.0, 10.0)),
             GridEdit::Scale { factor } => g.scale_tempo(*factor),
             GridEdit::Bpm { bpm } => {
-                ensure!((20.0..=600.0).contains(bpm), "the tempo must be between 20 and 600");
+                check_bpm(*bpm)?;
                 let i = g.section_at(heard);
-                g.sections[i].bpm = *bpm;
+                match g.sections.get_mut(i) {
+                    Some(s) => s.bpm = *bpm,
+                    None => g.set_tempo(*bpm),
+                }
+            }
+            GridEdit::Tempo { bpm } => {
+                check_bpm(*bpm)?;
+                g.set_tempo(*bpm);
             }
             GridEdit::Undo => {
                 let (grid, source) = t.undo.pop().context("nothing to undo")?;
@@ -87,13 +104,22 @@ impl Session {
 
     /// Sets the meter from the track list, without loading the track.
     pub fn set_track_meter(&self, id: i64, meter: Meter) -> Result<()> {
+        self.edit_track(id, GridEdit::Meter { meter, from_here: false })
+    }
+
+    /// Sets the tempo of the whole track, also without loading it.
+    pub fn set_track_bpm(&self, id: i64, bpm: f64) -> Result<()> {
+        self.edit_track(id, GridEdit::Tempo { bpm })
+    }
+
+    fn edit_track(&self, id: i64, edit: GridEdit) -> Result<()> {
         let hash = self.0.library.track(id)?.hash;
         let on_deck = {
             let st = self.state();
             (0..DECKS).find(|&d| st.decks[d].track.as_ref().is_some_and(|t| t.row.id == id))
         };
         if let Some(d) = on_deck {
-            return self.edit_grid(d, GridEdit::Meter { meter, from_here: false });
+            return self.edit_grid(d, edit);
         }
         let (hash, mut a, w) = match hash.and_then(|h| self.0.library.analysis(&h).map(|(a, w)| (h, a, w))) {
             Some(x) => x,
@@ -102,8 +128,17 @@ impl Session {
                 (r.hash, r.analysis.context("this track has not been analysed yet")?, r.waveform)
             }
         };
-        ensure!(!a.grid.is_empty(), "this track has no beatgrid");
-        a.grid.set_meter(meter.sanitized());
+        match edit {
+            GridEdit::Tempo { bpm } => {
+                check_bpm(bpm)?;
+                a.grid.set_tempo(bpm);
+            }
+            GridEdit::Meter { meter, .. } => {
+                ensure!(!a.grid.is_empty(), "this track has no beatgrid");
+                a.grid.set_meter(meter.sanitized());
+            }
+            _ => anyhow::bail!("load the track first"),
+        }
         a.source = GridSource::User;
         self.0.library.save_analysis(&hash, &a, &w)?;
         self.0.library.show_analysis(id, &hash, &a)?;

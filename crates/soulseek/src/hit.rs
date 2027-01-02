@@ -1,5 +1,5 @@
 use serde::Serialize;
-use soulseek_rs::{File, SearchResult};
+use soulseek_rs::{SearchResult, SharedDirectory};
 use std::cmp::Reverse;
 use std::path::Path;
 
@@ -40,19 +40,39 @@ pub struct Hit {
 impl Hit {
     /// The files in one user's answer that this app can play.
     pub(crate) fn from_answer(r: &SearchResult) -> impl Iterator<Item = Self> {
-        r.files.iter().filter_map(|f| Self::of(r, f))
+        r.files.iter().filter_map(|f| {
+            let hit = Self::of(&r.username, &f.name, f.size, |n| f.attribs.get(&n).copied())?;
+            Some(Self { free_slot: r.slots > 0, speed: r.speed, ..hit })
+        })
     }
 
-    fn of(r: &SearchResult, f: &File) -> Option<Self> {
-        let (folder, name) = split(&f.name);
-        if f.size == 0 || !decode::is_audio_file(Path::new(name)) {
+    /// The files in a user's folder, and in the folders in it if they sent those too,
+    /// that this app can play. In the order of their names, each one once. A listing
+    /// does not say how soon or how fast the user can send.
+    pub(crate) fn from_folder(user: &str, asked: &str, dirs: &[SharedDirectory]) -> Vec<Self> {
+        let between = if asked.contains('/') && !asked.contains('\\') { '/' } else { '\\' };
+        let files = dirs.iter().flat_map(|d| d.files.iter().map(move |f| (d, f)));
+        let mut hits: Vec<_> = files
+            .filter_map(|(d, f)| {
+                let folder = d.name.trim_end_matches(['\\', '/']);
+                Self::of(user, &format!("{folder}{between}{}", f.name), f.size, |n| f.attribute(n))
+            })
+            .collect();
+        hits.sort_by(|a, b| split(&a.path).cmp(&split(&b.path)));
+        hits.dedup_by(|a, b| a.path == b.path);
+        hits
+    }
+
+    fn of(user: &str, path: &str, size: u64, attribute: impl Fn(u32) -> Option<u32>) -> Option<Self> {
+        let (folder, name) = split(path);
+        if size == 0 || !decode::is_audio_file(Path::new(name)) {
             return None;
         }
-        let attribute = |n: u32| f.attribs.get(&n).copied().filter(|v| *v > 0);
+        let attribute = |n: u32| attribute(n).filter(|v| *v > 0);
         let format = name.rsplit_once('.')?.1.to_ascii_uppercase();
         let seconds = attribute(1);
         // A little high, because tags and artwork count as sound here.
-        let guess = || seconds.map(|s| (f.size.saturating_mul(8) / 1000 / u64::from(s)).min(u64::from(u32::MAX)) as u32);
+        let guess = || seconds.map(|s| (size.saturating_mul(8) / 1000 / u64::from(s)).min(u64::from(u32::MAX)) as u32);
         let bitrate = attribute(0).or_else(guess);
         let quality = match (format.as_str(), bitrate) {
             ("FLAC" | "WAV" | "WAVE" | "AIF" | "AIFF" | "AIFC", _) => Quality::Lossless,
@@ -63,20 +83,20 @@ impl Hit {
             (_, None) => Quality::Unknown,
         };
         Some(Self {
-            user: r.username.clone(),
-            path: f.name.clone(),
+            user: user.into(),
+            path: path.into(),
             name: name.into(),
             folder: split(folder).1.into(),
-            size: f.size,
+            size,
             format,
             quality,
             bitrate,
             sample_rate: attribute(4),
             bit_depth: attribute(5),
             seconds,
-            free_slot: r.slots > 0,
-            speed: r.speed,
-            blocked: safe_name(&f.name).is_none(),
+            free_slot: false,
+            speed: 0,
+            blocked: safe_name(path).is_none(),
         })
     }
 
@@ -102,7 +122,7 @@ pub fn best(mut hits: Vec<Hit>, limit: usize) -> Vec<Hit> {
 }
 
 /// The part before and after the last separator, which is `\` for nearly everybody.
-fn split(path: &str) -> (&str, &str) {
+pub(crate) fn split(path: &str) -> (&str, &str) {
     path.rsplit_once(['\\', '/']).unwrap_or(("", path))
 }
 
@@ -126,6 +146,7 @@ pub fn safe_name(path: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use soulseek_rs::{File, SharedFileEntry};
 
     type Files<'a> = &'a [(&'a str, u64, &'a [(u32, u32)])];
 
@@ -161,6 +182,21 @@ mod tests {
         assert_eq!((h[0].name.as_str(), h[0].folder.as_str(), h[0].format.as_str()), ("01 Song.flac", "Some Album", "FLAC"));
         assert_eq!((h[0].quality, h[0].sample_rate, h[0].bit_depth), (Quality::Lossless, Some(44100), Some(16)));
         assert_eq!(h[0].bitrate, Some(1200));
+    }
+
+    #[test]
+    fn reads_a_folder() {
+        let file = |name: &str, size| SharedFileEntry { name: name.into(), size, attributes: vec![(0, 320), (1, 60)] };
+        let dirs = [
+            SharedDirectory { name: r"x\Album\CD2".into(), files: vec![file("01 c.mp3", 9)] },
+            SharedDirectory { name: r"x\Album".into(), files: vec![file("02 b.mp3", 9), file("cover.jpg", 9), file("01 a.mp3", 9), file("02 b.mp3", 9)] },
+        ];
+        let h = Hit::from_folder("ann", r"x\Album", &dirs);
+        let paths: Vec<_> = h.iter().map(|h| h.path.as_str()).collect();
+        assert_eq!(paths, [r"x\Album\01 a.mp3", r"x\Album\02 b.mp3", r"x\Album\CD2\01 c.mp3"]);
+        assert_eq!((h[0].user.as_str(), h[0].folder.as_str(), h[0].quality, h[0].seconds), ("ann", "Album", Quality::High, Some(60)));
+        let dirs = [SharedDirectory { name: "x/Album".into(), files: vec![file("a.mp3", 9)] }];
+        assert_eq!(Hit::from_folder("ann", "x/Album", &dirs)[0].path, "x/Album/a.mp3");
     }
 
     #[test]

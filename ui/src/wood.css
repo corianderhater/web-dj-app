@@ -41,9 +41,9 @@
 /* Boards. Each is cut from another place of the tile, so that no two look alike. */
 html[data-theme^='wood'] :is(.app > header, .deck, .mixer, .player) { box-shadow: var(--panel-edge); text-shadow: var(--carved); }
 html[data-theme^='wood'] .app > header { background-position: -300px -540px; border-bottom-color: var(--bg); }
-html[data-theme^='wood'] .decks > .deck { background-position: -60px -110px; }
+html[data-theme^='wood'] .decks .deck { background-position: -60px -110px; }
 html[data-theme^='wood'] .decks > .mixer { background-position: -760px -640px; }
-html[data-theme^='wood'] .decks > .mixer ~ .deck { background-position: -1130px -150px; }
+html[data-theme^='wood'] .decks > .mixer ~ .side .deck { background-position: -1130px -150px; }
 html[data-theme^='wood'] .app > .decks { gap: 3px; background: var(--bg); }
 html[data-theme^='wood'] .decks.cut :is(.head, .transport) { background-position: -60px -560px; }
 

@@ -1,10 +1,10 @@
-use crate::scene::{Frame, Scene};
+use crate::scene::{DECKS, Frame, Scene};
 use bytemuck::{Pod, Zeroable};
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 const TEX_WIDTH: u32 = 2048;
-const MAX_QUADS: usize = 8192;
+const MAX_QUADS: usize = 32768;
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]
@@ -36,11 +36,11 @@ pub struct View {
     waves: wgpu::RenderPipeline,
     shapes: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    uniforms: [wgpu::Buffer; 2],
+    uniforms: [wgpu::Buffer; DECKS],
     screen: wgpu::Buffer,
     screen_bind: wgpu::BindGroup,
     quads: wgpu::Buffer,
-    tracks: [Option<Track>; 2],
+    tracks: [Option<Track>; DECKS],
     dpr: f32,
     backend: String,
 }
@@ -168,7 +168,7 @@ impl View {
             screen,
             screen_bind,
             quads,
-            tracks: [None, None],
+            tracks: Default::default(),
             dpr: 1.0,
         })
     }
@@ -189,7 +189,7 @@ impl View {
     /// Three bytes per column: low, mid, high. An empty slice clears the deck.
     pub fn set_track(&mut self, deck: usize, columns: &[u8]) {
         let count = columns.len() / 3;
-        let d = deck.min(1);
+        let d = deck.min(DECKS - 1);
         self.scene.set_track(d, count);
         self.tracks[d] = None;
         if count == 0 {
@@ -234,24 +234,34 @@ impl View {
 
     /// Grid as the session sends it, in JSON.
     pub fn set_grid(&mut self, deck: usize, json: &str) -> Result<(), JsError> {
-        self.scene.set_grid(deck.min(1), &serde_json::from_str(json).map_err(err)?);
+        self.scene.set_grid(deck.min(DECKS - 1), &serde_json::from_str(json).map_err(err)?);
         Ok(())
     }
 
     pub fn set_cues(&mut self, deck: usize, json: &str) -> Result<(), JsError> {
-        self.scene.set_cues(deck.min(1), serde_json::from_str(json).map_err(err)?);
+        self.scene.set_cues(deck.min(DECKS - 1), serde_json::from_str(json).map_err(err)?);
         Ok(())
     }
 
     /// Pitch of a stopped deck, so its beats have the spacing they will play at.
     pub fn set_idle_rate(&mut self, deck: usize, rate: f64) {
-        self.scene.set_idle_rate(deck.min(1), rate);
+        self.scene.set_idle_rate(deck.min(DECKS - 1), rate);
     }
 
     /// Colours of the theme, in JSON.
     pub fn set_palette(&mut self, json: &str) -> Result<(), JsError> {
         self.scene.palette = serde_json::from_str(json).map_err(err)?;
         Ok(())
+    }
+
+    /// The decks above and below the ruler, both from top to bottom.
+    pub fn show(&mut self, above: Vec<usize>, below: Vec<usize>) {
+        self.scene.show(&above, &below);
+    }
+
+    /// The deck at a height in CSS pixels.
+    pub fn deck_at(&self, y: f32) -> usize {
+        self.scene.deck_at(y)
     }
 
     /// Seconds across the canvas.
@@ -267,10 +277,10 @@ impl View {
     }
 
     pub fn time_at(&self, deck: usize, x: f32, now: f64) -> f64 {
-        self.scene.time_at(deck.min(1), x, now / 1000.0)
+        self.scene.time_at(deck.min(DECKS - 1), x, now / 1000.0)
     }
 
-    /// Seconds until the next downbeat both tracks share, or -1.
+    /// Seconds until the next downbeat all synced tracks share, or -1.
     pub fn next_shared(&self, now: f64) -> f64 {
         self.scene.shared(now / 1000.0, 1).first().copied().unwrap_or(-1.0)
     }
@@ -285,7 +295,7 @@ impl View {
         };
         let s = &self.scene;
         let rgba = |[r, g, b]: [f32; 3]| [r, g, b, 1.0];
-        for d in 0..2 {
+        for d in 0..DECKS {
             let (Some(st), Some(t)) = (s.strip(d, now), &self.tracks[d]) else { continue };
             let whole = st.first.floor();
             let u = StripUniform {
@@ -324,7 +334,8 @@ impl View {
                 ..Default::default()
             });
             pass.set_pipeline(&self.waves);
-            for t in self.tracks.iter().flatten() {
+            for (d, t) in self.tracks.iter().enumerate() {
+                let (Some(t), Some(_)) = (t, s.strip(d, now)) else { continue };
                 pass.set_bind_group(0, &t.bind, &[]);
                 pass.draw(0..4, 0..1);
             }

@@ -96,7 +96,7 @@ fn action(group: &str, key: &str) -> Option<(String, bool)> {
     let inner = group.trim_start_matches('[').trim_end_matches(']');
     let deck = |prefix: &str| -> Option<u8> {
         let i = inner.find(prefix)? + prefix.len();
-        inner[i..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok().filter(|d| (1..=2).contains(d))
+        inner[i..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().ok().filter(|d| (1..=4).contains(d))
     };
     let d = deck("[Channel").or_else(|| deck("Channel"))?;
     if inner.starts_with("EqualizerRack") {
@@ -164,6 +164,7 @@ mod tests {
             <control><group>[Channel1]</group><key>play</key><status>0x80</status><midino>0x0B</midino><options><normal/></options></control>
             <control><group>[Channel2]</group><key>rate</key><status>0xB1</status><midino>0x00</midino><options><soft-takeover/></options></control>
             <control><group>[EqualizerRack1_[Channel2]_Effect1]</group><key>parameter3</key><status>0xB1</status><midino>7</midino></control>
+            <control><group>[Channel4]</group><key>pfl</key><status>0x93</status><midino>0x0C</midino></control>
             <control><group>[Channel1]</group><key>beatloop_7_toggle</key><status>0x97</status><midino>0x01</midino></control>
             <control><group>[Channel1]</group><key>Test.wheel</key><status>0xB0</status><midino>0x22</midino><options><script-binding/></options></control>
           </controls>
@@ -175,6 +176,7 @@ mod tests {
             ("deck1.play", Trigger::Note(0, 11), Mode::Button, false),
             ("deck2.pitch", Trigger::Cc(1, 0), Mode::Absolute, true),
             ("deck2.eq.high", Trigger::Cc(1, 7), Mode::Absolute, false),
+            ("deck4.pfl", Trigger::Note(3, 12), Mode::Button, false),
             ("deck1.loop.beats.7", Trigger::Note(7, 1), Mode::Button, false),
         ]);
         assert_eq!(m.leds.len(), 1);

@@ -26,6 +26,19 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+/// The user's local time.
+pub fn now() -> chrono::DateTime<chrono::FixedOffset> {
+    // WASI knows only UTC, so the page says how many minutes it is ahead or behind.
+    #[cfg(target_os = "wasi")]
+    {
+        let minutes: i32 = std::env::var("UTC_OFFSET").ok().and_then(|m| m.parse().ok()).unwrap_or(0);
+        let zone = chrono::FixedOffset::east_opt(minutes * 60).unwrap_or(chrono::FixedOffset::east_opt(0).expect("zero is valid"));
+        chrono::Utc::now().with_timezone(&zone)
+    }
+    #[cfg(not(target_os = "wasi"))]
+    chrono::Local::now().fixed_offset()
+}
+
 #[derive(Debug, Clone)]
 pub struct ExportTrack {
     pub source: PathBuf,
@@ -272,7 +285,7 @@ fn safe_name(s: &str, max: usize) -> String {
 }
 
 fn backup(root: &Path) -> Result<()> {
-    let dir = root.join(OWN_DIR).join("backup").join(chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string());
+    let dir = root.join(OWN_DIR).join("backup").join(crate::now().format("%Y-%m-%d %H%M%S").to_string());
     std::fs::create_dir_all(&dir)?;
     let from = root.join("PIONEER").join("rekordbox");
     for f in ["export.pdb", "exportExt.pdb", "exportLibrary.db"] {
@@ -284,7 +297,7 @@ fn backup(root: &Path) -> Result<()> {
 }
 
 fn write_pdb(d: &mut rekordcrate::DeviceExport, placed: &[Placed], playlists: &[ExportPlaylist]) -> Result<()> {
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = crate::now().format("%Y-%m-%d").to_string();
     let mut ids = Vec::with_capacity(placed.len());
     for p in placed {
         let m = &p.track.meta;

@@ -1,6 +1,6 @@
 use crate::{Input, Mapper, Mapping, Mode, Trigger, mapping::Binding, parse_message};
 use anyhow::{Context, Result};
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use crate::link::{self, Link};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,9 +24,8 @@ pub struct PortInfo {
 struct Port {
     mapper: Arc<Mutex<Mapper>>,
     file: PathBuf,
-    out: Option<MidiOutputConnection>,
     lit: HashMap<usize, bool>,
-    _in: MidiInputConnection<()>,
+    link: Link,
 }
 
 /// Keeps every connected controller open and finds the mapping that fits it.
@@ -49,19 +48,18 @@ impl Midi {
 
     /// Opens new controllers and forgets unplugged ones. Returns true if anything changed.
     pub fn refresh(&self) -> Result<bool> {
-        let scan = MidiInput::new("offline-dj scan")?;
-        let found: Vec<_> = scan.ports().into_iter().filter_map(|p| Some((scan.port_name(&p).ok()?, p))).collect();
+        let found = link::names()?;
         let mut ports = lock(&self.ports);
         let before = ports.len();
         // Closing a port waits for its callback, which may be waiting for this lock.
-        let gone: Vec<_> = ports.extract_if(|n, _| !found.iter().any(|(f, _)| f == n)).collect();
+        let gone: Vec<_> = ports.extract_if(|n, _| !found.contains(n)).collect();
         let mut changed = ports.len() != before;
-        for (name, p) in found {
+        for name in found {
             if ports.contains_key(&name) || name.contains("Midi Through") {
                 continue;
             }
             // One controller that another program holds must not block the others.
-            if let Ok(port) = self.connect(&name, &p) {
+            if let Ok(port) = self.connect(&name) {
                 ports.insert(name, port);
                 changed = true;
             }
@@ -71,35 +69,22 @@ impl Midi {
         Ok(changed)
     }
 
-    fn connect(&self, name: &str, p: &midir::MidiInputPort) -> Result<Port> {
+    fn connect(&self, name: &str) -> Result<Port> {
         let (mapping, file) = self.mapping_for(name);
         let mapper = Arc::new(Mutex::new(Mapper::new(mapping)));
-        let mut input = MidiInput::new("offline-dj")?;
-        input.ignore(Ignore::All);
         let (m, handler, learning, save) = (mapper.clone(), self.handler.clone(), self.learning.clone(), file.clone());
-        let conn = input
-            .connect(
-                p,
-                "controller",
-                move |_, msg, _| {
-                    if let Some((action, control)) = learn(&learning, &m, msg, &save) {
-                        handler.learned(&action, &control);
-                        return;
-                    }
-                    // The lock is released before acting, so an action may use MIDI too.
-                    let hit = lock(&m).handle(msg, |a| handler.value(a));
-                    if let Some((action, input)) = hit {
-                        handler.action(&action, input);
-                    }
-                },
-                (),
-            )
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-        let out = MidiOutput::new("offline-dj").ok().and_then(|o| {
-            let port = o.ports().into_iter().find(|p| o.port_name(p).is_ok_and(|n| n == name))?;
-            o.connect(&port, "lights").ok()
-        });
-        Ok(Port { mapper, file, out, lit: HashMap::new(), _in: conn })
+        let link = Link::open(name, move |msg| {
+            if let Some((action, control)) = learn(&learning, &m, msg, &save) {
+                handler.learned(&action, &control);
+                return;
+            }
+            // The lock is released before acting, so an action may use MIDI too.
+            let hit = lock(&m).handle(msg, |a| handler.value(a));
+            if let Some((action, input)) = hit {
+                handler.action(&action, input);
+            }
+        })?;
+        Ok(Port { mapper, file, lit: HashMap::new(), link })
     }
 
     /// The user's file for this port, or an empty mapping that learning will fill.
@@ -156,18 +141,17 @@ impl Midi {
     /// Updates button lights. `state` returns whether an action is on.
     pub fn lights(&self, state: impl Fn(&str) -> Option<bool>) {
         for p in lock(&self.ports).values_mut() {
-            let Some(out) = p.out.as_mut() else { continue };
             for (i, l) in lock(&p.mapper).mapping.leds.iter().enumerate() {
                 let Some(on) = state(&l.action) else { continue };
                 if p.lit.insert(i, on) == Some(on) {
                     continue;
                 }
                 let v = if on { l.on } else { l.off };
-                let _ = match l.to {
-                    Trigger::Note(c, n) => out.send(&[0x90 | c, n, v]),
-                    Trigger::Cc(c, n) => out.send(&[0xb0 | c, n, v]),
-                    Trigger::Pitch(_) => Ok(()),
-                };
+                match l.to {
+                    Trigger::Note(c, n) => p.link.send(&[0x90 | c, n, v]),
+                    Trigger::Cc(c, n) => p.link.send(&[0xb0 | c, n, v]),
+                    Trigger::Pitch(_) => {}
+                }
             }
         }
     }
